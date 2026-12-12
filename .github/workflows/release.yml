@@ -64,10 +64,12 @@ jobs:
       - name: Signing setup
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           DEV_CERT_P12_BASE64: ${{ secrets.DEV_CERT_P12_BASE64 }}
           DEV_CERT_PASSWORD: ${{ secrets.DEV_CERT_PASSWORD }}
         run: |
-          for s in ASC_KEY_P8 DEV_CERT_P12_BASE64 DEV_CERT_PASSWORD; do
+          for s in ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID DEV_CERT_P12_BASE64 DEV_CERT_PASSWORD; do
             [ -n "${!s}" ] || { echo "::error::secret $s is not set (see the top of release.yml)"; exit 1; }
           done
           key="$RUNNER_TEMP/AuthKey.p8"

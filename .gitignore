@@ -1,0 +1,5 @@
+/target
+/macos/xcam.xcodeproj
+.DS_Store
+xcuserdata/
+/xcam-frame.jpg

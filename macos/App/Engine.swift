@@ -1,0 +1,191 @@
+import Foundation
+import XPC
+
+/// One camera setting as the engine reports it.
+struct CameraProp: Equatable {
+    var value: Int
+    /// The values the camera accepts: its option list, or every step of its range.
+    var values: [Int]
+    var writable: Bool
+}
+
+/// Runs and talks to the Rust engine, the XPC service
+/// Contents/XPCServices/xcam-engine.xpc, over JSON lines on a socket it is
+/// handed at start (src/service.rs). See src/engine.rs for the protocol.
+@MainActor
+final class Engine: ObservableObject {
+    enum State: String {
+        case starting, searching, connecting, streaming, error, stopped
+        case noVirtualCamera = "no_virtual_camera"
+    }
+
+    @Published private(set) var state: State = .starting
+    @Published private(set) var message = "Starting…"
+    @Published private(set) var cameraName: String?
+    @Published private(set) var props: [String: CameraProp] = [:]
+    @Published private(set) var fps: Double = 0
+    @Published private(set) var resolution = ""
+    @Published private(set) var dropped = 0
+    /// The last command the camera rejected, for the panel to show.
+    @Published var notice: String?
+
+    /// Digital zoom, 1–4, applied by the engine (crop and scale).
+    @Published var zoom: Double {
+        didSet {
+            UserDefaults.standard.set(zoom, forKey: "zoom")
+            send(["cmd": "zoom", "value": zoom])
+        }
+    }
+
+    /// Exposure compensation in EV, −3…+3, applied by the engine as a tone
+    /// curve (the X-T4 doesn't allow exposure control over USB).
+    @Published var exposure: Double {
+        didSet {
+            UserDefaults.standard.set(exposure, forKey: "exposure")
+            send(["cmd": "exposure", "value": exposure])
+        }
+    }
+
+    private var connection: xpc_connection_t?
+    private var socket: FileHandle?
+    private var buffer = Data()
+    private var quitting = false
+
+    init() {
+        let defaults = UserDefaults.standard
+        zoom = max(1, defaults.double(forKey: "zoom"))
+        exposure = defaults.double(forKey: "exposure")
+    }
+
+    func start() {
+        guard socket == nil, !quitting else { return }
+        var fds: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else {
+            state = .error
+            message = "Couldn't start the engine: \(String(cString: strerror(errno)))"
+            return
+        }
+        // launchd starts the service; the socket's far end is all it needs.
+        let conn = xpc_connection_create("dev.prix.xcam.engine", nil)
+        xpc_connection_set_event_handler(conn) { _ in }
+        xpc_connection_resume(conn)
+        let hello = xpc_dictionary_create(nil, nil, 0)
+        xpc_dictionary_set_fd(hello, "fd", fds[1])
+        xpc_connection_send_message(conn, hello)
+        close(fds[1])
+
+        let handle = FileHandle(fileDescriptor: fds[0], closeOnDealloc: true)
+        // End of stream: the engine exited (or never started).
+        handle.readabilityHandler = { [weak self] h in
+            let data = h.availableData
+            if data.isEmpty { h.readabilityHandler = nil }
+            Task { @MainActor in
+                if data.isEmpty { self?.exited() } else { self?.receive(data) }
+            }
+        }
+        connection = conn
+        socket = handle
+        state = .starting
+        message = "Starting…"
+        send(["cmd": "zoom", "value": zoom])
+        send(["cmd": "exposure", "value": exposure])
+    }
+
+    /// Ask the engine to finish cleanly (it ends live view on the camera).
+    func stop() {
+        quitting = true
+        send(["cmd": "quit"])
+        guard let socket else { return }
+        // Wait up to 2 s for the engine to close its end, which it does on exit.
+        socket.readabilityHandler = nil
+        let fd = socket.fileDescriptor
+        shutdown(fd, SHUT_WR)
+        var buf = [UInt8](repeating: 0, count: 4096)
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline {
+            var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            if poll(&p, 1, 100) > 0, read(fd, &buf, buf.count) <= 0 { break }
+        }
+        if let connection { xpc_connection_cancel(connection) }
+    }
+
+    func set(_ name: String, _ value: Int) {
+        guard props[name]?.value != value else { return }
+        props[name]?.value = value
+        send(["cmd": "set", "name": name, "value": value])
+    }
+
+    private func send(_ command: [String: Any]) {
+        guard let input = socket, var data = try? JSONSerialization.data(withJSONObject: command) else { return }
+        data.append(0x0A)
+        try? input.write(contentsOf: data)
+    }
+
+    private func exited() {
+        guard socket != nil else { return }
+        if let connection { xpc_connection_cancel(connection) }
+        connection = nil
+        socket = nil
+        buffer.removeAll()
+        guard !quitting else { return }
+        // "Camera not installed" stays more useful than "restarting" while
+        // the engine retries until the extension is approved.
+        if state != .noVirtualCamera {
+            state = .stopped
+            message = "The engine stopped; restarting…"
+        }
+        fps = 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.start() }
+    }
+
+    private func receive(_ data: Data) {
+        buffer.append(data)
+        while let newline = buffer.firstIndex(of: 0x0A) {
+            let line = Data(buffer[buffer.startIndex..<newline])
+            buffer.removeSubrange(buffer.startIndex...newline)
+            if let event = try? JSONSerialization.jsonObject(with: line) as? [String: Any] {
+                handle(event)
+            }
+        }
+    }
+
+    private func handle(_ event: [String: Any]) {
+        switch event["event"] as? String {
+        case "status":
+            state = State(rawValue: event["state"] as? String ?? "") ?? .error
+            message = event["message"] as? String ?? ""
+            if state != .streaming { fps = 0 }
+            if state == .searching {
+                cameraName = nil
+                props = [:]
+            }
+        case "camera":
+            cameraName = event["name"] as? String
+            var parsed: [String: CameraProp] = [:]
+            for (name, raw) in event["props"] as? [String: [String: Any]] ?? [:] {
+                var values = (raw["options"] as? [NSNumber])?.map(\.intValue) ?? []
+                if let r = raw["range"] as? [String: NSNumber],
+                   let lo = r["min"]?.intValue, let hi = r["max"]?.intValue, lo <= hi {
+                    let step = max(1, r["step"]?.intValue ?? 1)
+                    values = Array(stride(from: lo, through: hi, by: step))
+                }
+                parsed[name] = CameraProp(
+                    value: (raw["value"] as? NSNumber)?.intValue ?? 0,
+                    values: values,
+                    writable: raw["writable"] as? Bool ?? true
+                )
+            }
+            props = parsed
+        case "stats":
+            fps = (event["fps"] as? NSNumber)?.doubleValue ?? 0
+            dropped = (event["dropped"] as? NSNumber)?.intValue ?? 0
+            if let w = event["width"] as? NSNumber, let h = event["height"] as? NSNumber {
+                resolution = "\(w.intValue)×\(h.intValue)"
+            }
+        case "error":
+            notice = event["message"] as? String
+        default:
+            break
+        }
+    }
+}

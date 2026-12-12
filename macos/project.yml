@@ -1,0 +1,103 @@
+# XcodeGen spec. `xcodegen generate` in this folder writes xcam.xcodeproj.
+# xcam.app = SwiftUI menu-bar app (App/) + the Rust engine embedded as
+# Contents/MacOS/xcam-engine + the camera extension (CameraExtension/).
+name: xcam
+options:
+  bundleIdPrefix: dev.prix
+  deploymentTarget:
+    macOS: "13.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: BL737F43DS
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: YES
+    SWIFT_VERSION: "5.0"
+targets:
+  xcam:
+    type: application
+    platform: macOS
+    sources: [App]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: xcam
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.video
+        LSUIElement: true
+        NSCameraUsageDescription: xcam sends your Fujifilm camera's live view to the xcam virtual camera.
+        NSHumanReadableCopyright: © 2026 Prince Anuragi
+        # xcam uses no encryption beyond what macOS provides (App Store export compliance).
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: App/xcam.entitlements
+      properties:
+        com.apple.developer.system-extension.install: true
+        # Required for the Mac App Store. The engine, which talks to the camera
+        # over USB, is an XPC service with its own sandbox (Engine/).
+        com.apple.security.app-sandbox: true
+        # The live preview reads the "xcam" camera (hardened runtime).
+        com.apple.security.device.camera: true
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)dev.prix.xcam
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.prix.xcam
+        PRODUCT_NAME: xcam
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: CameraExtension
+        embed: true
+    postBuildScripts:
+      - name: Embed Rust engine and launch agent
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          # scripts/release.sh passes a universal binary in XCAM_ENGINE.
+          src="${XCAM_ENGINE:-${SRCROOT}/../target/release/xcam}"
+          [ -f "$src" ] || { echo "error: $src missing. Run cargo build --release first."; exit 1; }
+          # The engine is an XPC service, so it gets its own sandbox (see src/service.rs).
+          rm -f "${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/xcam-engine"
+          xpc="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/XPCServices/xcam-engine.xpc"
+          rm -rf "$xpc"
+          mkdir -p "$xpc/Contents/MacOS"
+          cp "$src" "$xpc/Contents/MacOS/xcam-engine"
+          cp "${SRCROOT}/Engine/Info.plist" "$xpc/Contents/Info.plist"
+          plutil -replace CFBundleShortVersionString -string "${MARKETING_VERSION}" "$xpc/Contents/Info.plist"
+          plutil -replace CFBundleVersion -string "${CURRENT_PROJECT_VERSION}" "$xpc/Contents/Info.plist"
+          codesign --force --options runtime --timestamp=none \
+            --entitlements "${SRCROOT}/Engine/xcam-engine.entitlements" \
+            --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$xpc"
+          agents="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Library/LaunchAgents"
+          mkdir -p "$agents"
+          cp "${SRCROOT}/LaunchAgents/dev.prix.xcam.camera-launch.plist" "$agents/"
+  CameraExtension:
+    type: system-extension
+    platform: macOS
+    sources: [CameraExtension]
+    info:
+      path: CameraExtension/Info.plist
+      properties:
+        CFBundleDisplayName: xcam Camera
+        # Required for macOS to treat the bundle as a system extension
+        # (without it activation fails: "does not belong to any extension categories").
+        CFBundlePackageType: SYSX
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CMIOExtension:
+          CMIOExtensionMachServiceName: $(TeamIdentifierPrefix)dev.prix.xcam.camera
+        NSSystemExtensionUsageDescription: Adds the "xcam" camera so video-call apps can use your Fujifilm camera.
+    entitlements:
+      path: CameraExtension/CameraExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)dev.prix.xcam
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.prix.xcam.camera
+        PRODUCT_NAME: dev.prix.xcam.camera
+        SKIP_INSTALL: YES

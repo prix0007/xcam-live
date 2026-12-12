@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- "Launch when camera connected": launchd starts xcam when a Fujifilm
+     (USB vendor 0x04CB = 1227) device appears. Registered by the app with
+     SMAppService.agent; the app drains the event in XcamApp.init. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.prix.xcam.camera-launch</string>
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/xcam</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>xcam</string>
+		<string>--camera-connected</string>
+	</array>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>LaunchEvents</key>
+	<dict>
+		<key>com.apple.iokit.matching</key>
+		<dict>
+			<key>dev.prix.xcam.fujifilm-connected</key>
+			<dict>
+				<key>IOProviderClass</key>
+				<string>IOUSBHostDevice</string>
+				<key>idVendor</key>
+				<integer>1227</integer>
+				<key>IOMatchLaunchStream</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
+</dict>
+</plist>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The engine (an XPC service) has its own sandbox, not xcam.app's:
+	     ptpcamerad checks the calling process itself for USB access, and a
+	     helper that inherits may carry no entitlement but app-sandbox. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.device.usb</key>
+	<true/>
+	<!-- Pushes frames into the "xcam X-T4" camera. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
+</dict>
+</plist>

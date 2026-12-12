@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Info.plist of Contents/XPCServices/xcam-engine.xpc (see src/service.rs).
+	     The build fills in the version numbers. -->
+	<key>CFBundleIdentifier</key>
+	<string>dev.prix.xcam.engine</string>
+	<key>CFBundleName</key>
+	<string>xcam-engine</string>
+	<key>CFBundleDisplayName</key>
+	<string>xcam engine</string>
+	<key>CFBundleExecutable</key>
+	<string>xcam-engine</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0</string>
+	<key>CFBundleVersion</key>
+	<string>0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>XPCService</key>
+	<dict>
+		<!-- One instance per app, ended with it. -->
+		<key>ServiceType</key>
+		<string>Application</string>
+	</dict>
+</dict>
+</plist>

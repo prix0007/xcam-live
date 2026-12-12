@@ -1,4 +1,4 @@
-# xcam
+# xcam Live
 
 Use a Fujifilm X camera as a webcam on macOS. xcam reads the camera's live view
 over USB and shows it as a camera called **xcam** that Zoom, Meet, FaceTime,
@@ -7,6 +7,8 @@ OBS and other video apps can pick.
 It replaces FUJIFILM X Webcam, which does not work with the X-T4 on current
 macOS. Tested with an X-T4; other X-series bodies that offer USB tethering may
 work.
+
+On the Mac App Store as **xcam Live**.
 
 ## Features
 

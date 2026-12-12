@@ -77,7 +77,8 @@ pub fn parse_response(buf: &[u8]) -> Option<Response> {
     if buf.len() < HEADER || u16_at(buf, 4)? != TYPE_RESPONSE {
         return None;
     }
-    let len = (u32_at(buf, 0)? as usize).min(buf.len());
+    // The length field comes from the device: keep it within the buffer and past the header.
+    let len = (u32_at(buf, 0)? as usize).clamp(HEADER, buf.len());
     let params = buf[HEADER..len].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
     Some(Response { code: u16_at(buf, 6)?, params })
 }
@@ -285,6 +286,19 @@ mod tests {
         let mut v = (xs.len() as u32).to_le_bytes().to_vec();
         xs.iter().for_each(|x| v.extend_from_slice(&x.to_le_bytes()));
         v
+    }
+
+    #[test]
+    fn response_with_bad_length_does_not_panic() {
+        // Length field 4 (shorter than the header) and 0xFFFF (longer than the buffer).
+        for len in [4u32, 0xFFFF] {
+            let mut b = len.to_le_bytes().to_vec();
+            b.extend_from_slice(&TYPE_RESPONSE.to_le_bytes());
+            b.extend_from_slice(&rc::OK.to_le_bytes());
+            b.extend_from_slice(&[1, 0, 0, 0, 7, 0, 0, 0]);
+            let r = parse_response(&b).unwrap();
+            assert_eq!(r.code, rc::OK);
+        }
     }
 
     #[test]

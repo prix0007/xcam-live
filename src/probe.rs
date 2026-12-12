@@ -35,7 +35,7 @@ fn tx(cam: &mut ic::Camera, code: u16, params: &[u32], out: Option<&[u8]>) -> Re
     let id = cam.next_transaction_id();
     let reply = cam.send(&ptp::command(code, id, params), out, T)?;
     let resp = ptp::parse_response(&reply.response)
-        .ok_or_else(|| format!("unreadable PTP response for op 0x{code:04X}: {:02X?}", &reply.response))?;
+        .ok_or_else(|| format!("unreadable PTP response for op 0x{code:04X}: {:02X?}", reply.response))?;
     Ok((resp, ptp::strip_data_header(&reply.data).to_vec()))
 }
 
@@ -78,7 +78,9 @@ fn run_session(cam: &mut ic::Camera, frames: usize, out: &str) -> Result<(), Str
 
     if std::env::var_os("XCAM_PROPS").is_some() {
         step(9, "Vendor property descriptions (GetDevicePropDesc)");
-        for &code in info.properties.iter().filter(|c| **c < 0xD000 || std::env::var("XCAM_PROPS").as_deref() == Ok("all")) {
+        for &code in
+            info.properties.iter().filter(|c| **c < 0xD000 || std::env::var("XCAM_PROPS").as_deref() == Ok("all"))
+        {
             match tx(cam, 0x1014, &[code as u32], None) {
                 Ok((r, data)) if r.is_ok() => match ptp::parse_prop_desc(&data) {
                     Some(d) => println!(
@@ -133,7 +135,10 @@ fn run_session(cam: &mut ic::Camera, frames: usize, out: &str) -> Result<(), Str
 
     println!();
     if ok == 0 {
-        return Err(format!("no live-view frames. Last problem: {}", last_err.unwrap_or_else(|| "none recorded".into())));
+        return Err(format!(
+            "no live-view frames. Last problem: {}",
+            last_err.unwrap_or_else(|| "none recorded".into())
+        ));
     }
     println!(
         "✓ {ok}/{frames} frames in {secs:.1}s → {:.1} fps, {} distinct, avg {} KB/frame, {:.1} not-ready polls/frame",

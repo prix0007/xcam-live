@@ -144,17 +144,15 @@ pub fn main(_args: &[String]) -> ExitCode {
     // CoreMediaIO's device list in a process that started while the camera
     // extension was being installed or replaced can stay stale for good, so
     // rather than wait here, exit and let the app start a fresh engine.
-    let mut out = loop {
-        ctl.poll();
-        if ctl.quit {
-            return ExitCode::SUCCESS;
-        }
-        match VirtualCam::connect(Duration::from_secs(5)) {
-            Ok(v) => break v,
-            Err(e) => {
-                status.set("no_virtual_camera", e);
-                return ExitCode::FAILURE;
-            }
+    ctl.poll();
+    if ctl.quit {
+        return ExitCode::SUCCESS;
+    }
+    let mut out = match VirtualCam::connect(Duration::from_secs(5)) {
+        Ok(v) => v,
+        Err(e) => {
+            status.set("no_virtual_camera", e);
+            return ExitCode::FAILURE;
         }
     };
 
@@ -172,9 +170,8 @@ pub fn main(_args: &[String]) -> ExitCode {
         if !status.is("error") {
             status.set("connecting", format!("Connecting to {}", cam.name()));
         }
-        let result = cam
-            .open_session(Duration::from_secs(5))
-            .and_then(|()| stream(&mut cam, &mut out, &mut ctl, &mut status));
+        let result =
+            cam.open_session(Duration::from_secs(5)).and_then(|()| stream(&mut cam, &mut out, &mut ctl, &mut status));
         cam.close_session();
         if result.as_ref().err().is_some_and(|e| e == STALE_VIRTUAL_CAMERA) {
             return ExitCode::FAILURE;
@@ -211,9 +208,8 @@ fn spawn_stdin_reader(tx: Sender<Command>) {
 
 fn desc(cam: &mut ic::Camera, code: u16) -> Option<ptp::PropDesc> {
     let id = cam.next_transaction_id();
-    let reply = cam
-        .send(&ptp::command(op::GET_DEVICE_PROP_DESC, id, &[code as u32]), None, Duration::from_secs(5))
-        .ok()?;
+    let reply =
+        cam.send(&ptp::command(op::GET_DEVICE_PROP_DESC, id, &[code as u32]), None, Duration::from_secs(5)).ok()?;
     if ptp::parse_response(&reply.response)?.code != rc::OK {
         return None;
     }
@@ -259,8 +255,7 @@ fn stream(cam: &mut ic::Camera, out: &mut VirtualCam, ctl: &mut Control, status:
             let mut pending = std::mem::take(&mut ctl.pending);
             // Apply in PROPS order: white balance must reach the camera before
             // the colour temperature that only exists in its K mode.
-            let changes: Vec<(String, i64)> =
-                PROPS.iter().filter_map(|(n, _)| pending.remove_entry(*n)).collect();
+            let changes: Vec<(String, i64)> = PROPS.iter().filter_map(|(n, _)| pending.remove_entry(*n)).collect();
             let results = live.paused(|cam| {
                 changes
                     .iter()
@@ -299,7 +294,9 @@ fn stream(cam: &mut ic::Camera, out: &mut VirtualCam, ctl: &mut Control, status:
         // Twice a second, so the app's fps readout is live.
         if since.elapsed() >= Duration::from_millis(500) {
             let fps = frames as f64 / since.elapsed().as_secs_f64();
-            emit(json!({"event": "stats", "fps": (fps * 10.0).round() / 10.0, "width": w, "height": h, "dropped": out.dropped}));
+            emit(
+                json!({"event": "stats", "fps": (fps * 10.0).round() / 10.0, "width": w, "height": h, "dropped": out.dropped}),
+            );
             (frames, since) = (0, Instant::now());
         }
     }
@@ -329,7 +326,9 @@ mod tests {
     fn commands_parse() {
         let c: Command = serde_json::from_str(r#"{"cmd":"set","name":"film_simulation","value":11}"#).unwrap();
         assert!(matches!(c, Command::Set { ref name, value: 11 } if name == "film_simulation"));
-        assert!(matches!(serde_json::from_str(r#"{"cmd":"zoom","value":1.5}"#).unwrap(), Command::Zoom { value } if value == 1.5));
+        assert!(
+            matches!(serde_json::from_str(r#"{"cmd":"zoom","value":1.5}"#).unwrap(), Command::Zoom { value } if value == 1.5)
+        );
         assert!(matches!(serde_json::from_str(r#"{"cmd":"quit"}"#).unwrap(), Command::Quit));
         assert!(serde_json::from_str::<Command>(r#"{"cmd":"launch_missiles"}"#).is_err());
     }

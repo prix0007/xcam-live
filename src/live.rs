@@ -33,8 +33,8 @@ pub struct Frame {
 fn tx(cam: &mut Camera, code: u16, params: &[u32], out: Option<&[u8]>) -> Result<(ptp::Response, Vec<u8>), String> {
     let id = cam.next_transaction_id();
     let reply = cam.send(&ptp::command(code, id, params), out, T)?;
-    let resp = ptp::parse_response(&reply.response)
-        .ok_or_else(|| format!("unreadable PTP response for op 0x{code:04X}"))?;
+    let resp =
+        ptp::parse_response(&reply.response).ok_or_else(|| format!("unreadable PTP response for op 0x{code:04X}"))?;
     Ok((resp, ptp::strip_data_header(&reply.data).to_vec()))
 }
 

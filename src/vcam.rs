@@ -62,10 +62,36 @@ extern "C" fn queue_altered(_stream: u32, _token: *mut c_void, _refcon: *mut c_v
 
 #[link(name = "CoreMediaIO", kind = "framework")]
 unsafe extern "C" {
-    fn CMIOObjectGetPropertyDataSize(o: CMIOObjectID, a: *const PropertyAddress, qs: u32, q: *const c_void, size: *mut u32) -> OSStatus;
-    fn CMIOObjectGetPropertyData(o: CMIOObjectID, a: *const PropertyAddress, qs: u32, q: *const c_void, size: u32, used: *mut u32, data: *mut c_void) -> OSStatus;
-    fn CMIOObjectSetPropertyData(o: CMIOObjectID, a: *const PropertyAddress, qs: u32, q: *const c_void, size: u32, data: *const c_void) -> OSStatus;
-    fn CMIOStreamCopyBufferQueue(s: u32, proc_: QueueAlteredProc, refcon: *mut c_void, queue: *mut *mut c_void) -> OSStatus;
+    fn CMIOObjectGetPropertyDataSize(
+        o: CMIOObjectID,
+        a: *const PropertyAddress,
+        qs: u32,
+        q: *const c_void,
+        size: *mut u32,
+    ) -> OSStatus;
+    fn CMIOObjectGetPropertyData(
+        o: CMIOObjectID,
+        a: *const PropertyAddress,
+        qs: u32,
+        q: *const c_void,
+        size: u32,
+        used: *mut u32,
+        data: *mut c_void,
+    ) -> OSStatus;
+    fn CMIOObjectSetPropertyData(
+        o: CMIOObjectID,
+        a: *const PropertyAddress,
+        qs: u32,
+        q: *const c_void,
+        size: u32,
+        data: *const c_void,
+    ) -> OSStatus;
+    fn CMIOStreamCopyBufferQueue(
+        s: u32,
+        proc_: QueueAlteredProc,
+        refcon: *mut c_void,
+        queue: *mut *mut c_void,
+    ) -> OSStatus;
     fn CMIODeviceStartStream(d: u32, s: u32) -> OSStatus;
     fn CMIODeviceStopStream(d: u32, s: u32) -> OSStatus;
 }
@@ -77,8 +103,14 @@ unsafe extern "C" {
     fn CMSimpleQueueGetCapacity(q: *mut c_void) -> i32;
     fn CMVideoFormatDescriptionCreateForImageBuffer(a: CFTypeRef, pb: *mut c_void, out: *mut *mut c_void) -> OSStatus;
     fn CMSampleBufferCreateForImageBuffer(
-        a: CFTypeRef, pb: *mut c_void, ready: u8, cb: *const c_void, refcon: *const c_void,
-        fmt: *mut c_void, timing: *const CMSampleTimingInfo, out: *mut *mut c_void,
+        a: CFTypeRef,
+        pb: *mut c_void,
+        ready: u8,
+        cb: *const c_void,
+        refcon: *const c_void,
+        fmt: *mut c_void,
+        timing: *const CMSampleTimingInfo,
+        out: *mut *mut c_void,
     ) -> OSStatus;
     fn CMClockGetHostTimeClock() -> *mut c_void;
     fn CMClockGetTime(clock: *mut c_void) -> CMTime;
@@ -128,7 +160,9 @@ fn get_string(object: CMIOObjectID, selector: u32) -> Option<String> {
     let mut s: *const NSString = ptr::null();
     let mut used = 0u32;
     let size = std::mem::size_of::<*const NSString>() as u32;
-    let st = unsafe { CMIOObjectGetPropertyData(object, &a, 0, ptr::null(), size, &mut used, (&mut s as *mut *const NSString).cast()) };
+    let st = unsafe {
+        CMIOObjectGetPropertyData(object, &a, 0, ptr::null(), size, &mut used, (&mut s as *mut *const NSString).cast())
+    };
     if st != 0 || s.is_null() {
         return None;
     }
@@ -160,7 +194,9 @@ impl VirtualCam {
             let none: *const c_void = ptr::null();
             let a = addr(kCMIOHardwarePropertyRunLoop);
             let size = std::mem::size_of::<*const c_void>() as u32;
-            unsafe { CMIOObjectSetPropertyData(kCMIOObjectSystemObject, &a, 0, ptr::null(), size, (&raw const none).cast()) };
+            unsafe {
+                CMIOObjectSetPropertyData(kCMIOObjectSystemObject, &a, 0, ptr::null(), size, (&raw const none).cast())
+            };
         });
         let deadline = Instant::now() + timeout;
         let (device, stream) = loop {
@@ -203,13 +239,20 @@ impl VirtualCam {
             )
         };
         let mut pool = ptr::null_mut();
-        let st = unsafe {
-            CVPixelBufferPoolCreate(ptr::null(), ptr::null(), Retained::as_ptr(&pb_attrs).cast(), &mut pool)
-        };
+        let st =
+            unsafe { CVPixelBufferPoolCreate(ptr::null(), ptr::null(), Retained::as_ptr(&pb_attrs).cast(), &mut pool) };
         if st != 0 {
             return Err(format!("CVPixelBufferPoolCreate failed ({st})"));
         }
-        Ok(VirtualCam { device, stream, queue, pool, format: ptr::null_mut(), clock: unsafe { CMClockGetHostTimeClock() }, dropped: 0 })
+        Ok(VirtualCam {
+            device,
+            stream,
+            queue,
+            pool,
+            format: ptr::null_mut(),
+            clock: unsafe { CMClockGetHostTimeClock() },
+            dropped: 0,
+        })
     }
 
     /// False once the camera extension this connection was made to is gone,
@@ -251,7 +294,16 @@ impl VirtualCam {
                 decode: CMTIME_INVALID,
             };
             let mut sample = ptr::null_mut();
-            let st = CMSampleBufferCreateForImageBuffer(ptr::null(), pb, 1, ptr::null(), ptr::null(), self.format, &timing, &mut sample);
+            let st = CMSampleBufferCreateForImageBuffer(
+                ptr::null(),
+                pb,
+                1,
+                ptr::null(),
+                ptr::null(),
+                self.format,
+                &timing,
+                &mut sample,
+            );
             CFRelease(pb);
             if st != 0 {
                 return Err(format!("sample buffer failed ({st})"));

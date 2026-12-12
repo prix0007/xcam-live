@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust engine
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets
+      - run: cargo test
+
+  app:
+    name: macOS app (unsigned)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build engine
+        run: cargo build --release
+      - name: Generate Xcode project
+        run: cd macos && xcodegen generate
+      - name: Build app
+        run: |
+          xcodebuild -project macos/xcam.xcodeproj -scheme xcam -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
+      - name: Check bundle
+        run: |
+          app=build/Build/Products/Release/xcam.app
+          test -x "$app/Contents/XPCServices/xcam-engine.xpc/Contents/MacOS/xcam-engine"
+          test -d "$app/Contents/Library/SystemExtensions/dev.prix.xcam.camera.systemextension"
+          echo "built $(du -sh "$app" | cut -f1) $app"

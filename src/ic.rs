@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{define_class, msg_send, AnyThread};
+use objc2::{AnyThread, define_class, msg_send};
 use objc2_foundation::{NSData, NSDate, NSError, NSObject, NSObjectProtocol, NSRunLoop};
 use objc2_image_capture_core::{
-    ICCameraDevice, ICDevice, ICDeviceBrowser, ICDeviceBrowserDelegate, ICDeviceDelegate,
-    ICDeviceLocationTypeMask, ICDeviceTypeMask,
+    ICCameraDevice, ICDevice, ICDeviceBrowser, ICDeviceBrowserDelegate, ICDeviceDelegate, ICDeviceLocationTypeMask,
+    ICDeviceTypeMask,
 };
 
 define_class!(

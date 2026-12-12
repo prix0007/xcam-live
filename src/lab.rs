@@ -6,10 +6,10 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
-use zune_jpeg::JpegDecoder;
 
 use crate::live::LiveView;
 use crate::{ic, ptp};
@@ -72,7 +72,11 @@ fn run(cam: &mut ic::Camera, code: u16, values: &[i64]) -> Result<(), String> {
     let mut live = LiveView::start(cam, true)?;
     let set = |cam: &mut ic::Camera, v: i64| -> Result<u16, String> {
         let id = cam.next_transaction_id();
-        let reply = cam.send(&ptp::command(0x1016, id, &[code as u32]), Some(&ptp::encode_value(data_type, v)), Duration::from_secs(5))?;
+        let reply = cam.send(
+            &ptp::command(0x1016, id, &[code as u32]),
+            Some(&ptp::encode_value(data_type, v)),
+            Duration::from_secs(5),
+        )?;
         Ok(ptp::parse_response(&reply.response).map_or(0, |r| r.code))
     };
 
@@ -84,7 +88,12 @@ fn run(cam: &mut ic::Camera, code: u16, values: &[i64]) -> Result<(), String> {
         let gap = t.elapsed();
         settle(&mut live)?;
         let now = desc(live.camera(), code).map(|d| d.current).unwrap_or(i64::MIN);
-        println!("  set {v:>6} → 0x{rc:04X} {:<14} now {now:>6}  brightness {}  (picture gap {} ms)", ptp::rc::name(rc), brightness(&mut live)?, gap.as_millis());
+        println!(
+            "  set {v:>6} → 0x{rc:04X} {:<14} now {now:>6}  brightness {}  (picture gap {} ms)",
+            ptp::rc::name(rc),
+            brightness(&mut live)?,
+            gap.as_millis()
+        );
     }
     let rc = live.paused(|cam| set(cam, original))??;
     settle(&mut live)?;
@@ -158,7 +167,10 @@ fn autofocus(cam: &mut ic::Camera) -> Result<(), String> {
             ic::pause(Duration::from_millis(30));
         }
         let b = set_u16(cam, 0xD208, IDLE)?;
-        Ok(format!("set 0x0200 → 0x{a:04X}; InitiateCapture → 0x{ic:04X} {}; AF status {statuses:?}; restore → 0x{b:04X}", ptp::rc::name(ic)))
+        Ok(format!(
+            "set 0x0200 → 0x{a:04X}; InitiateCapture → 0x{ic:04X} {}; AF status {statuses:?}; restore → 0x{b:04X}",
+            ptp::rc::name(ic)
+        ))
     })??;
     println!("{report}  ({} ms incl. live-view restart)", t.elapsed().as_millis());
     live.next(Duration::from_secs(3))?;
@@ -191,6 +203,11 @@ fn raw_op(cam: &mut ic::Camera, code: u16, params: &[i64]) -> Result<(), String>
     let rc = ptp::parse_response(&r.response).map_or(0, |r| r.code);
     let resp = ptp::parse_response(&r.response).map(|r| r.params).unwrap_or_default();
     let data = ptp::strip_data_header(&r.data);
-    println!("op 0x{code:04X} {p:?} → 0x{rc:04X} {} params {resp:X?}, {} data bytes {:02X?}", ptp::rc::name(rc), data.len(), &data[..data.len().min(48)]);
+    println!(
+        "op 0x{code:04X} {p:?} → 0x{rc:04X} {} params {resp:X?}, {} data bytes {:02X?}",
+        ptp::rc::name(rc),
+        data.len(),
+        &data[..data.len().min(48)]
+    );
     Ok(())
 }

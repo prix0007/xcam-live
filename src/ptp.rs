@@ -85,9 +85,7 @@ pub fn parse_response(buf: &[u8]) -> Option<Response> {
 /// The data phase may or may not carry its 12-byte container header depending on
 /// the transport; strip it when present.
 pub fn strip_data_header(buf: &[u8]) -> &[u8] {
-    if buf.len() >= HEADER
-        && u16_at(buf, 4) == Some(TYPE_DATA)
-        && u32_at(buf, 0).map(|l| l as usize) == Some(buf.len())
+    if buf.len() >= HEADER && u16_at(buf, 4) == Some(TYPE_DATA) && u32_at(buf, 0).map(|l| l as usize) == Some(buf.len())
     {
         &buf[HEADER..]
     } else {

@@ -70,7 +70,11 @@ pub fn main() -> ! {
         }
     });
     unsafe {
-        let listener = xpc_connection_create_mach_service(name.as_ptr(), std::ptr::null_mut(), XPC_CONNECTION_MACH_SERVICE_LISTENER);
+        let listener = xpc_connection_create_mach_service(
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            XPC_CONNECTION_MACH_SERVICE_LISTENER,
+        );
         xpc_connection_set_event_handler(listener, &on_peer);
         xpc_connection_resume(listener);
     }

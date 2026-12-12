@@ -8,10 +8,12 @@ name: Release
 #   ASC_KEY_P8            App Store Connect API key (.p8 file contents), Admin role
 #   ASC_KEY_ID            its Key ID
 #   ASC_ISSUER_ID         the Issuer ID shown above the keys list
-#   DEV_CERT_P12_BASE64   Apple Development certificate + private key, .p12, base64
+#   DEV_CERT_P12_BASE64   one .p12, base64, holding two certificates with their private keys:
+#                         "Apple Development" (archive) and "Developer ID Application" (DMG)
 #   DEV_CERT_PASSWORD     the .p12 export password
-# Distribution certificates are cloud-managed: Xcode signs with them through the
-# API key, so they never leave Apple.
+# The App Store distribution certificate is cloud-managed: Xcode signs with it
+# through the API key. Developer ID cloud signing is not available to API keys,
+# hence the Developer ID Application certificate in the .p12.
 
 on:
   push:

@@ -10,6 +10,11 @@
 # "appstore --upload" also needs the app created in App Store Connect with
 # bundle ID dev.prix.xcam. "direct" needs a notarytool keychain profile:
 #   xcrun notarytool store-credentials xcam-notary --apple-id … --team-id BL737F43DS
+#
+# On CI (no Xcode account) set an App Store Connect API key instead; it is used
+# for cloud signing, notarization and upload:
+#   ASC_KEY_PATH=AuthKey_XXXX.p8 ASC_KEY_ID=XXXX ASC_ISSUER_ID=uuid
+# VERSION=1.2.3 overrides the marketing version (CFBundleShortVersionString).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,7 +24,7 @@ case "$MODE" in
   direct) METHOD=developer-id ;;
   *) sed -n '2,13p' "$0"; exit 1 ;;
 esac
-DESTINATION=export
+DESTINATION="export"
 [ "${2:-}" = "--upload" ] && DESTINATION=upload
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -30,6 +35,15 @@ WORK="$PWD/target/release-build"
 BUILD_NUMBER=$(date +%Y%m%d%H%M)
 rm -rf "$WORK"
 mkdir -p "$WORK" "$OUT"
+
+AUTH=()
+NOTARY=(--keychain-profile xcam-notary)
+if [ -n "${ASC_KEY_PATH:-}" ]; then
+  AUTH=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+  NOTARY=(--key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+fi
+VERSION_SETTING=()
+[ -n "${VERSION:-}" ] && VERSION_SETTING=(MARKETING_VERSION="$VERSION")
 
 echo "==> universal engine (Apple silicon + Intel)"
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
@@ -44,8 +58,8 @@ echo "==> xcodegen"
 echo "==> archive (build $BUILD_NUMBER)"
 xcodebuild -project macos/xcam.xcodeproj -scheme xcam -configuration Release \
   -destination 'generic/platform=macOS' -archivePath "$WORK/xcam.xcarchive" \
-  -allowProvisioningUpdates -quiet \
-  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" XCAM_ENGINE="$WORK/xcam" archive
+  -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} -quiet \
+  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" ${VERSION_SETTING[@]+"${VERSION_SETTING[@]}"} XCAM_ENGINE="$WORK/xcam" archive
 
 cat > "$WORK/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -63,7 +77,7 @@ PLIST
 echo "==> export ($METHOD, $DESTINATION)"
 xcodebuild -exportArchive -archivePath "$WORK/xcam.xcarchive" \
   -exportOptionsPlist "$WORK/ExportOptions.plist" -exportPath "$WORK/export" \
-  -allowProvisioningUpdates -quiet
+  -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} -quiet
 
 if [ "$MODE" = appstore ]; then
   rm -rf "$OUT/appstore"
@@ -82,7 +96,7 @@ VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Co
 DMG="$OUT/xcam-$VERSION.dmg"
 echo "==> notarize"
 ditto -c -k --keepParent "$APP" "$WORK/xcam.zip"
-xcrun notarytool submit "$WORK/xcam.zip" --keychain-profile xcam-notary --wait
+xcrun notarytool submit "$WORK/xcam.zip" "${NOTARY[@]}" --wait
 xcrun stapler staple "$APP"
 echo "==> dmg"
 rm -f "$DMG"
@@ -90,6 +104,6 @@ mkdir -p "$WORK/dmg"
 cp -R "$APP" "$WORK/dmg/"
 ln -s /Applications "$WORK/dmg/Applications"
 hdiutil create -volname xcam -srcfolder "$WORK/dmg" -format UDZO -quiet "$DMG"
-xcrun notarytool submit "$DMG" --keychain-profile xcam-notary --wait
+xcrun notarytool submit "$DMG" "${NOTARY[@]}" --wait
 xcrun stapler staple "$DMG"
 echo "==> $DMG"

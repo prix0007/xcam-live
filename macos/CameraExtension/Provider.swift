@@ -7,6 +7,7 @@ import CoreMediaIO
 import CoreText
 import CoreVideo
 import Foundation
+import VideoToolbox
 import os.log
 
 // Keep in sync with src/vcam.rs.
@@ -43,7 +44,11 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
     private var latest: CVPixelBuffer?
     private var latestAt: UInt64 = 0
     private var placeholder: CVPixelBuffer?
+    /// Video apps get NV12 ('420v'): Chrome, Brave and other Chromium browsers
+    /// hide cameras that only offer BGRA. The host still sends BGRA to the sink.
     private var formatDescription: CMVideoFormatDescription?
+    private var transfer: VTPixelTransferSession?
+    private var nv12Pool: CVPixelBufferPool?
 
     init(localizedName: String) {
         super.init()
@@ -53,26 +58,70 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
             legacyDeviceID: kDeviceUID,
             source: self)
 
+        VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &transfer)
+        if let transfer {
+            VTSessionSetProperty(transfer, key: kVTPixelTransferPropertyKey_DestinationYCbCrMatrix,
+                                 value: kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+            VTSessionSetProperty(transfer, key: kVTPixelTransferPropertyKey_DestinationColorPrimaries,
+                                 value: kCVImageBufferColorPrimaries_ITU_R_709_2)
+            VTSessionSetProperty(transfer, key: kVTPixelTransferPropertyKey_DestinationTransferFunction,
+                                 value: kCVImageBufferTransferFunction_ITU_R_709_2)
+        }
+        let poolAttrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferWidthKey as String: Int(kWidth),
+            kCVPixelBufferHeightKey as String: Int(kHeight),
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+        ]
+        CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, poolAttrs as CFDictionary, &nv12Pool)
+
+        // The placeholder is the first NV12 frame; the source format is taken
+        // from it so every frame sent matches the advertised format exactly.
+        placeholder = makePlaceholder().flatMap(toNV12)
+        if let placeholder {
+            CMVideoFormatDescriptionCreateForImageBuffer(
+                allocator: kCFAllocatorDefault, imageBuffer: placeholder, formatDescriptionOut: &formatDescription)
+        } else {
+            CMVideoFormatDescriptionCreate(
+                allocator: kCFAllocatorDefault, codecType: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                width: kWidth, height: kHeight, extensions: nil, formatDescriptionOut: &formatDescription)
+        }
+        var sinkDescription: CMVideoFormatDescription?
         CMVideoFormatDescriptionCreate(
             allocator: kCFAllocatorDefault, codecType: kCVPixelFormatType_32BGRA,
-            width: kWidth, height: kHeight, extensions: nil,
-            formatDescriptionOut: &formatDescription)
+            width: kWidth, height: kHeight, extensions: nil, formatDescriptionOut: &sinkDescription)
         let duration = CMTime(value: 1, timescale: kFPS)
-        let format = CMIOExtensionStreamFormat(
-            formatDescription: formatDescription!, maxFrameDuration: duration,
-            minFrameDuration: duration, validFrameDurations: nil)
+        func streamFormat(_ d: CMVideoFormatDescription) -> CMIOExtensionStreamFormat {
+            CMIOExtensionStreamFormat(
+                formatDescription: d, maxFrameDuration: duration, minFrameDuration: duration,
+                validFrameDurations: nil)
+        }
 
         source = StreamSource(
-            name: "xcam video", id: kSourceStreamUID, format: format, owner: self, direction: .source)
+            name: "xcam video", id: kSourceStreamUID, format: streamFormat(formatDescription!), owner: self,
+            direction: .source)
         sink = StreamSource(
-            name: kSinkStreamName, id: kSinkStreamUID, format: format, owner: self, direction: .sink)
+            name: kSinkStreamName, id: kSinkStreamUID, format: streamFormat(sinkDescription!), owner: self,
+            direction: .sink)
         do {
             try device.addStream(source.stream)
             try device.addStream(sink.stream)
         } catch {
             log.error("addStream failed: \(error.localizedDescription, privacy: .public)")
         }
-        placeholder = makePlaceholder()
+    }
+
+    /// Convert a BGRA frame to NV12 (BT.709, video range) from the pool.
+    private func toNV12(_ bgra: CVPixelBuffer) -> CVPixelBuffer? {
+        guard let transfer, let nv12Pool else { return nil }
+        var out: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, nv12Pool, &out) == kCVReturnSuccess,
+              let out, VTPixelTransferSessionTransferImage(transfer, from: bgra, to: out) == noErr
+        else { return nil }
+        CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        return out
     }
 
     var availableProperties: Set<CMIOExtensionProperty> { [.deviceTransportType, .deviceModel] }
@@ -163,8 +212,10 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
             self.queue.async {
                 if let sample, let pixels = CMSampleBufferGetImageBuffer(sample) {
                     let now = hostTimeNanos()
-                    self.latest = pixels
-                    self.latestAt = now
+                    if let nv12 = self.toNV12(pixels) {
+                        self.latest = nv12
+                        self.latestAt = now
+                    }
                     self.sink.stream.notifyScheduledOutputChanged(
                         CMIOExtensionScheduledOutput(sequenceNumber: sequence, hostTimeInNanoseconds: now))
                     self.consume()

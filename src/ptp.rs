@@ -37,6 +37,11 @@ pub mod fuji {
     pub const PRIORITY_MODE: u16 = 0xD207;
     /// Live-view frames are fetched with GetObject on this pseudo handle.
     pub const LIVEVIEW_HANDLE: u32 = 0x8000_0001;
+    /// Live-view image size: 1 = XGA (1024x768), 2 = VGA (640x480, the
+    /// X-T4's default), 3 = QVGA. Not listed in the X-T4's DeviceInfo, but it
+    /// answers to it; measured 29 fps at XGA.
+    pub const LIVEVIEW_SIZE: u16 = 0xD174;
+    pub const LIVEVIEW_SIZE_XGA: u16 = 1;
     pub const VENDOR_EXTENSION_ID: u32 = 0x0000_000E;
 }
 

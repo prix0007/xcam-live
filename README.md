@@ -12,6 +12,8 @@ On the Mac App Store as **xcam Live**.
 
 ## Features
 
+- 720p (1280×720) video from the camera's 1024×768 live view, cropped to 16:9
+- Works in Chrome, Brave, Safari, Zoom, Meet, FaceTime and OBS
 - Menu-bar app with a live preview and frame-rate stats
 - Camera controls from the panel: white balance, colour temperature, autofocus, zoom
 - Runs sandboxed (Mac App Store ready): no drivers, no kernel extensions

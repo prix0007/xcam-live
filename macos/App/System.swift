@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import ServiceManagement
 import SystemExtensions
@@ -14,6 +15,25 @@ final class ExtensionInstaller: NSObject, ObservableObject, OSSystemExtensionReq
     /// the extension that replaces one still in use, so nothing of ours may
     /// hold the old one open while it is swapped.
     var onSettled: (() -> Void)?
+
+    /// Waiting for the user to allow the extension in System Settings.
+    private var awaitingApproval = false
+    /// macOS sometimes never starts a new build of the extension: when the old
+    /// one is still running at the swap, the camera service submits the new
+    /// launchd job before the old one has gone ("Operation already in
+    /// progress") and then treats it as already running. Activating the same
+    /// build again changes nothing, so the user has to restart the camera.
+    func cameraMissing() {
+        guard !awaitingApproval, problem == nil else { return }
+        problem = "macOS didn't start the updated xcam camera. Switch xcam off and on in System Settings → "
+            + "General → Login Items & Extensions → Camera Extensions, or restart your Mac."
+    }
+
+    func openCameraExtensionsSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
 
     private func settle() {
         onSettled?()
@@ -42,10 +62,12 @@ final class ExtensionInstaller: NSObject, ObservableObject, OSSystemExtensionReq
     }
 
     func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        awaitingApproval = true
         problem = "Allow the xcam camera in System Settings → General → Login Items & Extensions → Camera Extensions."
     }
 
     func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        awaitingApproval = false
         problem = result == .willCompleteAfterReboot ? "Restart your Mac to finish installing the xcam camera." : nil
         settle()
     }

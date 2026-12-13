@@ -1,5 +1,10 @@
 import Foundation
 import XPC
+import os.log
+
+/// Engine events in the system log (Console, subsystem dev.prix.xcam), so a
+/// stall or stop can be traced afterwards.
+private let log = Logger(subsystem: "dev.prix.xcam", category: "engine")
 
 /// One camera setting as the engine reports it.
 struct CameraProp: Equatable {
@@ -65,6 +70,9 @@ final class Engine: ObservableObject {
             message = "Couldn't start the engine: \(String(cString: strerror(errno)))"
             return
         }
+        // A write after the engine exited must fail with EPIPE, not kill the app.
+        var on: Int32 = 1
+        setsockopt(fds[0], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         // launchd starts the service; the socket's far end is all it needs.
         let conn = xpc_connection_create("dev.prix.xcam.engine", nil)
         xpc_connection_set_event_handler(conn) { _ in }
@@ -121,8 +129,21 @@ final class Engine: ObservableObject {
         try? input.write(contentsOf: data)
     }
 
+    /// Called when fresh engines keep failing to find the xcam camera.
+    var onCameraMissing: (() -> Void)?
+    /// Engines in a row that exited without finding the xcam camera.
+    private var missingRuns = 0
+
     private func exited() {
         guard socket != nil else { return }
+        // Each engine is a new process, so its view of the cameras is fresh:
+        // two in a row without the xcam camera means it really isn't running.
+        missingRuns = state == .noVirtualCamera ? missingRuns + 1 : 0
+        if missingRuns == 2 {
+            log.notice("the xcam camera is missing after two engine runs")
+            onCameraMissing?()
+        }
+        log.notice("engine exited (quitting: \(self.quitting, privacy: .public), last state: \(self.state.rawValue, privacy: .public))")
         if let connection { xpc_connection_cancel(connection) }
         connection = nil
         socket = nil
@@ -154,6 +175,7 @@ final class Engine: ObservableObject {
         case "status":
             state = State(rawValue: event["state"] as? String ?? "") ?? .error
             message = event["message"] as? String ?? ""
+            log.notice("status \(self.state.rawValue, privacy: .public): \(self.message, privacy: .public)")
             if state != .streaming { fps = 0 }
             if state == .searching {
                 cameraName = nil
@@ -184,6 +206,7 @@ final class Engine: ObservableObject {
             }
         case "error":
             notice = event["message"] as? String
+            log.error("engine error: \(self.notice ?? "", privacy: .public)")
         default:
             break
         }

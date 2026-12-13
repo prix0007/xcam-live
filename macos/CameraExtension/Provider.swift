@@ -16,8 +16,13 @@ let kSourceStreamUID = "1F0A3E5C-7B2D-4C8E-9A61-3D5F7B9C1E20"
 let kSinkStreamUID = "6B8D0F2A-4C6E-48A1-B3D5-7F9A1C3E5B70"
 let kSinkStreamName = "xcam sink"
 
-let kWidth: Int32 = 640
-let kHeight: Int32 = 480
+/// What video apps get: 720p, scaled up from the host's frames.
+let kWidth: Int32 = 1280
+let kHeight: Int32 = 720
+/// What the host writes to the sink: the 16:9 centre of the camera's 1024x768
+/// live view. Keep in sync with WIDTH/HEIGHT in src/vcam.rs.
+let kSinkWidth: Int32 = 1024
+let kSinkHeight: Int32 = 576
 let kFPS: Int32 = 30
 /// Show the placeholder once the host has been silent this long.
 let kStaleAfterNanos: UInt64 = 2_000_000_000
@@ -89,7 +94,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         var sinkDescription: CMVideoFormatDescription?
         CMVideoFormatDescriptionCreate(
             allocator: kCFAllocatorDefault, codecType: kCVPixelFormatType_32BGRA,
-            width: kWidth, height: kHeight, extensions: nil, formatDescriptionOut: &sinkDescription)
+            width: kSinkWidth, height: kSinkHeight, extensions: nil, formatDescriptionOut: &sinkDescription)
         let duration = CMTime(value: 1, timescale: kFPS)
         func streamFormat(_ d: CMVideoFormatDescription) -> CMIOExtensionStreamFormat {
             CMIOExtensionStreamFormat(
@@ -111,7 +116,8 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         }
     }
 
-    /// Convert a BGRA frame to NV12 (BT.709, video range) from the pool.
+    /// Convert a BGRA frame of any size to 720p NV12 (BT.709, video range),
+    /// scaling on the GPU in the same pass.
     private func toNV12(_ bgra: CVPixelBuffer) -> CVPixelBuffer? {
         guard let transfer, let nv12Pool else { return nil }
         var out: CVPixelBuffer?
@@ -248,8 +254,8 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         else { return buffer }
         ctx.setFillColor(CGColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: Int(kWidth), height: Int(kHeight)))
-        drawCentered(ctx, "xcam", size: 44, y: CGFloat(kHeight) / 2 + 12, alpha: 0.9)
-        drawCentered(ctx, "Waiting for your Fujifilm camera. Open xcam to start.", size: 16, y: CGFloat(kHeight) / 2 - 28, alpha: 0.6)
+        drawCentered(ctx, "xcam", size: 72, y: CGFloat(kHeight) / 2 + 20, alpha: 0.9)
+        drawCentered(ctx, "Waiting for your Fujifilm camera. Open xcam to start.", size: 26, y: CGFloat(kHeight) / 2 - 44, alpha: 0.6)
         return buffer
     }
 

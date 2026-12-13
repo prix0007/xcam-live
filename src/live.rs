@@ -68,6 +68,12 @@ impl<'a> LiveView<'a> {
                 return Err(format!("camera refused PC priority (0x{:04X} {})", r.code, rc::name(r.code)));
             }
         }
+        if set_priority {
+            // The biggest live view the camera offers. Cameras without this
+            // property refuse it and keep their default size, which is fine.
+            let size = fuji::LIVEVIEW_SIZE_XGA.to_le_bytes();
+            let _ = tx(cam, op::SET_DEVICE_PROP_VALUE, &[fuji::LIVEVIEW_SIZE as u32], Some(&size));
+        }
         let open_tx = open_capture(cam)?;
         Ok(LiveView { cam, open_tx, started: false })
     }

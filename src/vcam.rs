@@ -13,8 +13,10 @@ use objc2_foundation::{NSDictionary, NSNumber, NSObject, NSString};
 // Keep in sync with macos/CameraExtension/Provider.swift.
 pub const DEVICE_UID: &str = "8C3D5B2E-6A41-4F7B-9E0C-58A2D1F3B7C4";
 pub const SINK_STREAM_NAME: &str = "xcam sink";
-pub const WIDTH: usize = 640;
-pub const HEIGHT: usize = 480;
+/// What the engine sends the camera extension: 16:9, the centre of the
+/// camera's 1024x768 live view. The extension scales it to 1280x720.
+pub const WIDTH: usize = 1024;
+pub const HEIGHT: usize = 576;
 
 type OSStatus = i32;
 type CMIOObjectID = u32;
@@ -345,28 +347,6 @@ fn find_sink() -> Option<(u32, u32)> {
     None
 }
 
-/// Copy a decoded BGRA image (`src_w` x `src_h`, tightly packed) into a
-/// WIDTH x HEIGHT destination with row stride `dst_stride`, centred, with
-/// black borders if smaller and a centre crop if larger.
-pub fn blit_centered(src: &[u8], src_w: usize, src_h: usize, dst: &mut [u8], dst_stride: usize) {
-    if src_w != WIDTH || src_h != HEIGHT {
-        for row in dst.chunks_mut(dst_stride).take(HEIGHT) {
-            for px in row[..WIDTH * 4].chunks_exact_mut(4) {
-                px.copy_from_slice(&[0, 0, 0, 255]);
-            }
-        }
-    }
-    let w = src_w.min(WIDTH);
-    let h = src_h.min(HEIGHT);
-    let (sx, sy) = ((src_w - w) / 2, (src_h - h) / 2);
-    let (dx, dy) = ((WIDTH - w) / 2, (HEIGHT - h) / 2);
-    for y in 0..h {
-        let s = ((sy + y) * src_w + sx) * 4;
-        let d = (dy + y) * dst_stride + dx * 4;
-        dst[d..d + w * 4].copy_from_slice(&src[s..s + w * 4]);
-    }
-}
-
 /// Gamma-aware gain for software exposure compensation, in EV stops.
 /// Applied to the decoded 8-bit picture: it brightens or darkens what the
 /// camera captured (it can't recover clipped highlights like real exposure).
@@ -378,44 +358,56 @@ pub fn exposure_lut(ev: f32) -> [u8; 256] {
     })
 }
 
-/// Render a decoded BGRA frame into the WIDTH x HEIGHT destination with
-/// digital zoom (`zoom` >= 1 crops the centre and scales it back up,
-/// bilinear) and an optional per-channel tone curve. Zoom 1 without a curve
-/// on a full-size frame is a plain copy.
+/// Render a decoded BGRA frame (`w` x `h`, tightly packed) into the WIDTH x
+/// HEIGHT destination (row stride `stride`). The centred region with the
+/// destination's 16:9 shape fills the frame: from the camera's 4:3 live view
+/// that drops its black bars in both stills (3:2 picture) and movie (16:9)
+/// mode. `zoom` >= 1 narrows the region further (digital zoom); `lut` is an
+/// optional tone curve. When the region is exactly WIDTH x HEIGHT on whole
+/// pixels and there is no curve, rows are copied as they are; otherwise the
+/// region is resampled (bilinear).
 pub fn render(src: &[u8], w: usize, h: usize, dst: &mut [u8], stride: usize, zoom: f32, lut: Option<&[u8; 256]>) {
-    let zoom = zoom.clamp(1.0, 8.0);
-    if zoom <= 1.0 + 1e-3 && lut.is_none() {
-        return blit_centered(src, w, h, dst, stride);
-    }
-    if w < 2 || h < 2 {
+    if w < 2 || h < 2 || src.len() < w * h * 4 {
         return;
     }
-    // Visible source region, centred, then fitted into the destination.
-    let (cw, ch) = (w as f32 / zoom, h as f32 / zoom);
-    let scale = (WIDTH as f32 / cw).min(HEIGHT as f32 / ch);
-    let (ow, oh) = (((cw * scale) as usize).min(WIDTH), ((ch * scale) as usize).min(HEIGHT));
-    let (ox, oy) = ((WIDTH - ow) / 2, (HEIGHT - oh) / 2);
+    let zoom = zoom.clamp(1.0, 8.0);
+    let aspect = WIDTH as f32 / HEIGHT as f32;
+    let (fw, fh) =
+        if w as f32 / h as f32 > aspect { (h as f32 * aspect, h as f32) } else { (w as f32, w as f32 / aspect) };
+    let (cw, ch) = (fw / zoom, fh / zoom);
     let (x0, y0) = ((w as f32 - cw) / 2.0, (h as f32 - ch) / 2.0);
-    let step = 1.0 / scale;
+
+    let whole = |v: f32| (v - v.round()).abs() < 1e-3;
+    if lut.is_none()
+        && whole(cw)
+        && whole(ch)
+        && cw.round() as usize == WIDTH
+        && ch.round() as usize == HEIGHT
+        && whole(x0)
+        && whole(y0)
+    {
+        let (sx, sy) = (x0.round() as usize, y0.round() as usize);
+        for (y, row) in dst.chunks_mut(stride).take(HEIGHT).enumerate() {
+            let s = ((sy + y) * w + sx) * 4;
+            row[..WIDTH * 4].copy_from_slice(&src[s..s + WIDTH * 4]);
+        }
+        return;
+    }
+
+    let step = cw / WIDTH as f32;
+    // Sample only inside the region, so nothing outside it (such as the
+    // camera's black bars) bleeds into the edge rows and columns.
+    let (ymin, ymax) = (y0.max(0.0), (y0 + ch - 1.0).min((h - 1) as f32));
+    let (xmin, xmax) = (x0.max(0.0), (x0 + cw - 1.0).min((w - 1) as f32));
     let identity: [u8; 256] = std::array::from_fn(|i| i as u8);
     let lut = lut.unwrap_or(&identity);
-
     for (y, row) in dst.chunks_mut(stride).take(HEIGHT).enumerate() {
-        let row = &mut row[..WIDTH * 4];
-        if y < oy || y >= oy + oh {
-            row.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[0, 0, 0, 255]));
-            continue;
-        }
-        let sy = (y0 + ((y - oy) as f32 + 0.5) * step - 0.5).clamp(0.0, (h - 1) as f32);
-        let (r0, fy) = (sy as usize, ((sy.fract()) * 256.0) as u32);
+        let sy = (y0 + (y as f32 + 0.5) * step - 0.5).clamp(ymin, ymax);
+        let (r0, fy) = (sy as usize, (sy.fract() * 256.0) as u32);
         let r1 = (r0 + 1).min(h - 1);
-        for (x, px) in row.chunks_exact_mut(4).enumerate() {
-            if x < ox || x >= ox + ow {
-                px.copy_from_slice(&[0, 0, 0, 255]);
-                continue;
-            }
-            let sx = (x0 + ((x - ox) as f32 + 0.5) * step - 0.5).clamp(0.0, (w - 1) as f32);
-            let (c0, fx) = (sx as usize, ((sx.fract()) * 256.0) as u32);
+        for (x, px) in row[..WIDTH * 4].chunks_exact_mut(4).enumerate() {
+            let sx = (x0 + (x as f32 + 0.5) * step - 0.5).clamp(xmin, xmax);
+            let (c0, fx) = (sx as usize, (sx.fract() * 256.0) as u32);
             let c1 = (c0 + 1).min(w - 1);
             let (a, b) = ((r0 * w + c0) * 4, (r0 * w + c1) * 4);
             let (c, d) = ((r1 * w + c0) * 4, (r1 * w + c1) * 4);
@@ -434,11 +426,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn blit_same_size_copies_rows_with_stride() {
+    fn same_size_frame_is_copied_with_stride() {
         let src: Vec<u8> = (0..WIDTH * HEIGHT * 4).map(|i| (i % 251) as u8).collect();
         let stride = WIDTH * 4 + 64;
         let mut dst = vec![7u8; stride * HEIGHT];
-        blit_centered(&src, WIDTH, HEIGHT, &mut dst, stride);
+        render(&src, WIDTH, HEIGHT, &mut dst, stride, 1.0, None);
         for y in [0, HEIGHT / 2, HEIGHT - 1] {
             assert_eq!(&dst[y * stride..y * stride + WIDTH * 4], &src[y * WIDTH * 4..(y + 1) * WIDTH * 4]);
             assert_eq!(dst[y * stride + WIDTH * 4], 7, "padding untouched");
@@ -446,27 +438,37 @@ mod tests {
     }
 
     #[test]
-    fn blit_smaller_image_is_centred_on_black() {
-        let (w, h) = (WIDTH / 2, HEIGHT / 2);
-        let src = vec![200u8; w * h * 4];
+    fn xga_live_view_loses_only_the_letterbox() {
+        // 1024x768 with 3:2 content (black bars of 43 rows) as the X-T4 sends
+        // it: the 16:9 centre is rows 96..672, all picture, copied 1:1.
+        let (w, h) = (1024, 768);
+        let mut src = vec![0u8; w * h * 4];
+        for y in 43..h - 43 {
+            for x in 0..w {
+                src[(y * w + x) * 4..][..4].copy_from_slice(&[(y % 200) as u8 + 20, 50, 60, 255]);
+            }
+        }
         let stride = WIDTH * 4;
-        let mut dst = vec![9u8; stride * HEIGHT];
-        blit_centered(&src, w, h, &mut dst, stride);
-        assert_eq!(&dst[0..4], &[0, 0, 0, 255], "corner is black");
-        let c = (HEIGHT / 2) * stride + (WIDTH / 2) * 4;
-        assert_eq!(dst[c], 200, "centre has the image");
+        let mut dst = vec![0u8; stride * HEIGHT];
+        render(&src, w, h, &mut dst, stride, 1.0, None);
+        assert!(dst.chunks_exact(4).all(|p| p[0] >= 20), "no black bar left");
+        assert_eq!(dst[0], (96 % 200) as u8 + 20, "first row is source row 96");
     }
 
     #[test]
-    fn blit_larger_image_is_centre_cropped() {
-        let (w, h) = (WIDTH + 20, HEIGHT + 10);
+    fn small_4x3_frame_is_cropped_and_scaled_up() {
+        // 640x480 (older default): the 640x360 centre is scaled to fill.
+        let (w, h) = (640, 480);
         let mut src = vec![0u8; w * h * 4];
-        let first = ((5 * w) + 10) * 4; // the pixel that should land at (0,0)
-        src[first] = 123;
+        for y in 60..420 {
+            for x in 0..w {
+                src[(y * w + x) * 4..][..4].copy_from_slice(&[180, 180, 180, 255]);
+            }
+        }
         let stride = WIDTH * 4;
         let mut dst = vec![0u8; stride * HEIGHT];
-        blit_centered(&src, w, h, &mut dst, stride);
-        assert_eq!(dst[0], 123);
+        render(&src, w, h, &mut dst, stride, 1.0, None);
+        assert!(dst.chunks_exact(4).all(|p| p[0] >= 170 && p[3] == 255), "centre band fills the frame");
     }
 
     #[test]
@@ -497,15 +499,5 @@ mod tests {
         // At 2x, source x = WIDTH/4 + 40 lands at dst x = 80: still dark.
         assert_eq!(at(80), 0);
         assert_eq!(dst[3], 255, "opaque");
-    }
-
-    #[test]
-    fn render_without_zoom_or_curve_copies() {
-        let src: Vec<u8> = (0..WIDTH * HEIGHT * 4).map(|i| (i % 251) as u8).collect();
-        let mut a = vec![0u8; WIDTH * HEIGHT * 4];
-        let mut b = a.clone();
-        render(&src, WIDTH, HEIGHT, &mut a, WIDTH * 4, 1.0, None);
-        blit_centered(&src, WIDTH, HEIGHT, &mut b, WIDTH * 4);
-        assert_eq!(a, b);
     }
 }

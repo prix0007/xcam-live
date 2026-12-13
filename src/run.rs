@@ -90,7 +90,7 @@ fn stream(cam: &mut ic::Camera, out: &mut Option<VirtualCam>, stop: &AtomicBool)
         let t2 = Instant::now();
 
         if let Some(out) = out.as_mut() {
-            out.push(|dst, stride| vcam::blit_centered(&pixels, w, h, dst, stride))?;
+            out.push(|dst, stride| vcam::render(&pixels, w, h, dst, stride, 1.0, None))?;
         }
         let t3 = Instant::now();
 

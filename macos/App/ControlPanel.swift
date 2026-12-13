@@ -47,13 +47,17 @@ struct ControlPanel: View {
                     Text(preview.status).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center).padding()
                 }
             }
-            // Panel width 340 − 2 × 14 padding = 312 wide; 4:3 → 234 high.
-            .frame(width: 312, height: 234)
+            // Panel width 340 − 2 × 14 padding = 312 wide; 16:9 like the camera → 176 high.
+            .frame(width: 312, height: 176)
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             stats
 
-            if let problem = installer.problem { note(problem) }
+            if let problem = installer.problem {
+                note(problem)
+                Button("Open Camera Extensions settings") { installer.openCameraExtensionsSettings() }
+                    .controlSize(.small)
+            }
             if let notice = engine.notice {
                 note(notice) { engine.notice = nil }
             }

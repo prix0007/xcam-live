@@ -20,10 +20,12 @@ pub fn main(args: &[String]) -> ExitCode {
         i64::from_str_radix(s, 16).ok().or_else(|| s.parse().ok())
     };
     let af = args.first().map(String::as_str) == Some("af");
+    let dump = args.first().map(String::as_str) == Some("dump");
     let raw = args.first().map(String::as_str) == Some("raw");
     let opmode = args.first().map(String::as_str) == Some("op");
     let args = if raw || opmode { &args[1..] } else { args };
-    let Some(code) = (if af { Some(0xD208) } else { args.first().and_then(|a| parse(a)).map(|c| c as u16) }) else {
+    let Some(code) = (if af || dump { Some(0xD208) } else { args.first().and_then(|a| parse(a)).map(|c| c as u16) })
+    else {
         eprintln!("usage: xcam lab <prop hex> <value> [value…]   (values decimal; negative allowed)");
         return ExitCode::FAILURE;
     };
@@ -38,7 +40,9 @@ pub fn main(args: &[String]) -> ExitCode {
         eprintln!("✗ {e}");
         return ExitCode::FAILURE;
     }
-    let r = if af {
+    let r = if dump {
+        dump_props(&mut cam)
+    } else if af {
         autofocus(&mut cam)
     } else if opmode {
         raw_op(&mut cam, code, &values)
@@ -61,6 +65,27 @@ fn desc(cam: &mut ic::Camera, code: u16) -> Result<ptp::PropDesc, String> {
     let id = cam.next_transaction_id();
     let reply = cam.send(&ptp::command(0x1014, id, &[code as u32]), None, Duration::from_secs(5))?;
     ptp::parse_prop_desc(ptp::strip_data_header(&reply.data)).ok_or_else(|| format!("no description for 0x{code:04X}"))
+}
+
+/// `xcam lab dump`: every vendor property with its type, value and allowed values.
+fn dump_props(cam: &mut ic::Camera) -> Result<(), String> {
+    let id = cam.next_transaction_id();
+    let reply = cam.send(&ptp::command(0x1001, id, &[]), None, Duration::from_secs(5))?;
+    let info = ptp::parse_device_info(ptp::strip_data_header(&reply.data)).ok_or("could not parse DeviceInfo")?;
+    for code in info.properties.iter().copied().filter(|c| *c >= 0xD000) {
+        match desc(cam, code) {
+            Ok(d) => println!(
+                "0x{code:04X} type {:>2} {} current {:>10} {}{:?}",
+                d.data_type,
+                if d.writable { "rw" } else { "ro" },
+                d.current,
+                d.text.as_deref().map(|t| format!("{t:?} ")).unwrap_or_default(),
+                d.form
+            ),
+            Err(e) => println!("0x{code:04X} {e}"),
+        }
+    }
+    Ok(())
 }
 
 fn run(cam: &mut ic::Camera, code: u16, values: &[i64]) -> Result<(), String> {
@@ -115,11 +140,13 @@ fn brightness(live: &mut LiveView) -> Result<String, String> {
     let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
     let mut sum = [0.0f64; 3];
     let mut n = 0.0;
+    let (mut size, mut bytes) = ((0, 0), 0);
     for _ in 0..5 {
         let f = live.next(Duration::from_secs(3))?;
-        let px = JpegDecoder::new_with_options(ZCursor::new(&f.jpeg), opts)
-            .decode()
-            .map_err(|e| format!("decode: {e:?}"))?;
+        let mut dec = JpegDecoder::new_with_options(ZCursor::new(&f.jpeg), opts);
+        let px = dec.decode().map_err(|e| format!("decode: {e:?}"))?;
+        size = dec.dimensions().unwrap_or_default();
+        bytes = f.jpeg.len();
         for c in px.chunks_exact(3) {
             sum[0] += c[0] as f64;
             sum[1] += c[1] as f64;
@@ -128,7 +155,13 @@ fn brightness(live: &mut LiveView) -> Result<String, String> {
         n += (px.len() / 3) as f64;
     }
     let [r, g, b] = sum.map(|v| v / n);
-    Ok(format!("{:.1} (r {r:.1} g {g:.1} b {b:.1})", 0.299 * r + 0.587 * g + 0.114 * b))
+    Ok(format!(
+        "{:.1} (r {r:.1} g {g:.1} b {b:.1}) {}x{} {} KB",
+        0.299 * r + 0.587 * g + 0.114 * b,
+        size.0,
+        size.1,
+        bytes / 1024
+    ))
 }
 
 fn set_u16(cam: &mut ic::Camera, code: u16, v: u16) -> Result<u16, String> {

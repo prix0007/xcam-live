@@ -62,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         installer.onSettled = { [engine] in engine.start() }
+        engine.onCameraMissing = { [installer] in installer.cameraMissing() }
         installer.activate()
 
         // `xcam --window`: the panel in an ordinary window, for checking it

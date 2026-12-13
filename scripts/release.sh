@@ -66,15 +66,13 @@ xcodebuild -project macos/xcam.xcodeproj -scheme xcam -configuration Release \
 
 SIGNING="<key>signingStyle</key><string>automatic</string>"
 if [ "$MODE" = direct ] && [ -n "${DEVID_PROFILE:-}" ]; then
-  # Manual signing with a given profile: install it where Xcode looks for profiles.
+  # Install the (Xcode-managed) profile where Xcode looks, so automatic signing
+  # uses it with the keychain's Developer ID certificate instead of cloud signing.
   security cms -D -i "$DEVID_PROFILE" > "$WORK/profile.plist"
   UUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$WORK/profile.plist")
   for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
     mkdir -p "$d" && cp "$DEVID_PROFILE" "$d/$UUID.provisionprofile"
   done
-  SIGNING="<key>signingStyle</key><string>manual</string>
-  <key>signingCertificate</key><string>Developer ID Application</string>
-  <key>provisioningProfiles</key><dict><key>dev.prix.xcam</key><string>$UUID</string></dict>"
 fi
 
 cat > "$WORK/ExportOptions.plist" <<PLIST

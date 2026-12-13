@@ -14,6 +14,9 @@
 # On CI (no Xcode account) set an App Store Connect API key instead; it is used
 # for cloud signing, notarization and upload:
 #   ASC_KEY_PATH=AuthKey_XXXX.p8 ASC_KEY_ID=XXXX ASC_ISSUER_ID=uuid
+# API keys cannot use cloud signing for Developer ID, so "direct" on CI also needs
+# the app's Developer ID provisioning profile and the Developer ID Application
+# certificate in the keychain: DEVID_PROFILE=path/to.provisionprofile
 # VERSION=1.2.3 overrides the marketing version (CFBundleShortVersionString).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -61,6 +64,19 @@ xcodebuild -project macos/xcam.xcodeproj -scheme xcam -configuration Release \
   -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} -quiet \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" ${VERSION_SETTING[@]+"${VERSION_SETTING[@]}"} XCAM_ENGINE="$WORK/xcam" archive
 
+SIGNING="<key>signingStyle</key><string>automatic</string>"
+if [ "$MODE" = direct ] && [ -n "${DEVID_PROFILE:-}" ]; then
+  # Manual signing with a given profile: install it where Xcode looks for profiles.
+  security cms -D -i "$DEVID_PROFILE" > "$WORK/profile.plist"
+  UUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$WORK/profile.plist")
+  for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+    mkdir -p "$d" && cp "$DEVID_PROFILE" "$d/$UUID.provisionprofile"
+  done
+  SIGNING="<key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Developer ID Application</string>
+  <key>provisioningProfiles</key><dict><key>dev.prix.xcam</key><string>$UUID</string></dict>"
+fi
+
 cat > "$WORK/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -69,7 +85,7 @@ cat > "$WORK/ExportOptions.plist" <<PLIST
   <key>method</key><string>$METHOD</string>
   <key>destination</key><string>$DESTINATION</string>
   <key>teamID</key><string>$TEAM</string>
-  <key>signingStyle</key><string>automatic</string>
+  $SIGNING
 </dict>
 </plist>
 PLIST

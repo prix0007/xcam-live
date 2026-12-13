@@ -11,6 +11,8 @@ name: Release
 #   DEV_CERT_P12_BASE64   one .p12, base64, holding two certificates with their private keys:
 #                         "Apple Development" (archive) and "Developer ID Application" (DMG)
 #   DEV_CERT_PASSWORD     the .p12 export password
+#   DEVID_PROFILE_BASE64  the app's Developer ID provisioning profile, base64
+#                         ("Mac Team Direct Provisioning Profile: dev.prix.xcam")
 # The App Store distribution certificate is cloud-managed: Xcode signs with it
 # through the API key. Developer ID cloud signing is not available to API keys,
 # hence the Developer ID Application certificate in the .p12.
@@ -98,7 +100,12 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: scripts/release.sh direct
+          DEVID_PROFILE_BASE64: ${{ secrets.DEVID_PROFILE_BASE64 }}
+        run: |
+          [ -n "$DEVID_PROFILE_BASE64" ] || { echo "::error::secret DEVID_PROFILE_BASE64 is not set"; exit 1; }
+          export DEVID_PROFILE="$RUNNER_TEMP/devid.provisionprofile"
+          printf '%s' "$DEVID_PROFILE_BASE64" | base64 --decode > "$DEVID_PROFILE"
+          scripts/release.sh direct
 
       - name: GitHub Release
         if: env.CHANNEL != 'appstore'

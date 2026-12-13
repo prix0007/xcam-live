@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>xcam Live: use your Fujifilm X camera as a webcam on Mac</title>
+  <meta name="description" content="xcam Live turns a Fujifilm X camera into a webcam on macOS over a single USB cable. Works in Zoom, Meet, FaceTime, OBS, Chrome, Brave and Safari. Free and open source.">
+  <link rel="canonical" href="https://xcam.prix0007.dev/">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <meta property="og:title" content="xcam Live: your Fujifilm X camera as a Mac webcam">
+  <meta property="og:description" content="One USB cable, no drivers. Works in Zoom, Meet, FaceTime, OBS and every browser.">
+  <meta property="og:image" content="https://xcam.prix0007.dev/icon.png">
+  <meta property="og:url" content="https://xcam.prix0007.dev/">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#121317">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="favicon.png" alt="">xcam Live</a>
+      <nav>
+        <a href="#install">Install</a>
+        <a class="hide-sm" href="#permissions">Permissions</a>
+        <a class="hide-sm" href="#faq">FAQ</a>
+        <a href="https://github.com/prix0007/xcam-live">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div class="wrap">
+        <img class="icon" src="icon.png" alt="xcam Live app icon">
+        <h1>Your Fujifilm X camera,<br>as a Mac webcam.</h1>
+        <p class="lede">xcam Live streams your camera's live view over a single USB cable and shows it as a camera called <strong>xcam</strong> in Zoom, Meet, FaceTime, OBS and every browser.</p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/prix0007/xcam-live/releases/latest">Download for Mac</a>
+          <a class="btn" href="https://github.com/prix0007/xcam-live">View source</a>
+        </div>
+        <p class="note">Free and open source (MIT). macOS 13 or later. Signed and notarized by Apple. Coming to the Mac App Store.</p>
+      </div>
+    </div>
+
+    <div class="spectrum" aria-hidden="true">
+      <span style="background:var(--orange)"></span><span style="background:var(--accent)"></span><span style="background:var(--yellow)"></span><span style="background:var(--blue)"></span><span style="background:var(--green)"></span><span style="background:var(--red)"></span>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <h2>Real lens. One cable.</h2>
+        <p class="sub">No HDMI capture card and no drivers. xcam talks to the camera the same way tethered-shooting software does, then publishes the picture as a standard macOS camera.</p>
+        <div class="grid">
+          <div class="card"><h3><span class="dot" style="background:var(--orange)"></span>720p at 30 fps</h3><p>1280×720 output from the camera's 1024×768 live view, cropped to 16:9, at the camera's full frame rate.</p></div>
+          <div class="card"><h3><span class="dot" style="background:var(--accent)"></span>Works everywhere</h3><p>Zoom, Google Meet, FaceTime, Teams, OBS, Chrome, Brave, Safari: anything that can use a webcam.</p></div>
+          <div class="card"><h3><span class="dot" style="background:var(--yellow)"></span>Camera controls</h3><p>White balance, colour temperature, autofocus, digital zoom and exposure, from a menu-bar panel with a live preview.</p></div>
+          <div class="card"><h3><span class="dot" style="background:var(--blue)"></span>Sandboxed and private</h3><p>No kernel extensions, no network access, no analytics. Video never leaves your Mac.</p></div>
+          <div class="card"><h3><span class="dot" style="background:var(--green)"></span>Starts itself</h3><p>Optionally open at login, or launch as soon as the camera is plugged in.</p></div>
+          <div class="card"><h3><span class="dot" style="background:var(--red)"></span>Built for the X-T4</h3><p>Replaces FUJIFILM X Webcam, which no longer works with the X-T4 on current macOS. Other X-series bodies with USB tethering may work.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="wrap">
+        <h2>Install</h2>
+        <p class="sub">Install from the release .dmg in about a minute.</p>
+        <ol class="steps">
+          <li><strong>Download the latest .dmg</strong><span>From the <a href="https://github.com/prix0007/xcam-live/releases/latest">Releases page</a>: <code>xcam-&lt;version&gt;.dmg</code>. Optionally check it against the <code>.sha256</code> file from the same release:</span>
+            <pre><code>cd ~/Downloads &amp;&amp; shasum -a 256 -c xcam-&lt;version&gt;.dmg.sha256</code></pre></li>
+          <li><strong>Drag xcam into Applications</strong><span>Open the .dmg and drop <strong>xcam</strong> onto the Applications folder. It must live in <code>/Applications</code>, because macOS only loads camera extensions from there.</span></li>
+          <li><strong>Open xcam</strong><span>It runs in the menu bar (the aperture icon at the top right). There is no Dock icon or window.</span></li>
+          <li><strong>Allow the camera extension</strong><span>macOS asks once. Turn on <strong>xcam</strong> in System Settings → General → Login Items &amp; Extensions → Camera Extensions (on macOS 13–14: Privacy &amp; Security → Allow).</span></li>
+          <li><strong>Connect the camera</strong><span>On the camera, set the USB mode to <strong>USB tether</strong> / <strong>PC connection</strong>, connect it by USB and switch it on. The panel says the camera is live when it streams.</span></li>
+          <li><strong>Pick “xcam” in your video app</strong><span>Choose the camera called <strong>xcam</strong>. If the app or browser was already open, quit and reopen it so it sees the new camera.</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="permissions">
+      <div class="wrap">
+        <h2>Permissions</h2>
+        <p class="sub">xcam is sandboxed and asks only for what it needs. Here is everything macOS may ask you, and why.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Permission</th><th>When</th><th>Why</th></tr></thead>
+            <tbody>
+              <tr><td>Camera extension</td><td>First launch. Approve in System Settings → General → Login Items &amp; Extensions → Camera Extensions (macOS 15+), or Privacy &amp; Security (macOS 13–14).</td><td>Adds the <strong>xcam</strong> camera that other apps can select.</td></tr>
+              <tr><td>Camera</td><td>The first time the panel shows its preview.</td><td>The preview reads the xcam camera like any video app does. If you decline, streaming still works and only the preview stays blank.</td></tr>
+              <tr><td>USB device</td><td>Never asked; it is built into the app.</td><td>Talks to the Fujifilm camera over USB through macOS's Image Capture framework.</td></tr>
+              <tr><td>Login items</td><td>Only if you turn on “Open at login” or “Launch when camera connected”.</td><td>Starts xcam for you. You can turn it off under Login Items &amp; Extensions.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note" style="text-align:left">Each video app that uses xcam (Chrome, Zoom and others) also needs its own camera permission, the same as for a built-in webcam. See the <a href="privacy.html">privacy policy</a>.</p>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <h2>FAQ</h2>
+        <details><summary>Which cameras work?</summary><p>Tested with the Fujifilm X-T4. Other X-series cameras that support USB tethering may work. The camera has to be in USB tether / PC connection mode.</p></details>
+        <details><summary>Why 720p and not 1080p or 4K?</summary><p>Over USB the camera sends its live view at up to 1024×768, so xcam outputs 1280×720 without inventing detail. For true 1080p or 4K, use the camera's HDMI output with a capture card.</p></details>
+        <details><summary>The xcam camera is missing after an update.</summary><p>macOS sometimes keeps the old extension. Switch xcam off and on in System Settings → General → Login Items &amp; Extensions → Camera Extensions, or restart the Mac. The panel shows a button that opens that page.</p></details>
+        <details><summary>Chrome or Brave doesn't list xcam.</summary><p>Quit the browser completely (⌘Q) and reopen it. Make sure the browser itself is allowed under Privacy &amp; Security → Camera.</p></details>
+        <details><summary>How do I uninstall?</summary><p>Switch xcam off under Camera Extensions, quit it from the panel, move it from Applications to the Trash, and restart the Mac.</p></details>
+        <details><summary>Is it affiliated with Fujifilm?</summary><p>No. xcam Live is an independent open-source project. Fujifilm and X-T4 are trademarks of FUJIFILM Corporation.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>© 2026 Prince Anuragi · <a href="https://github.com/prix0007/xcam-live/blob/master/LICENSE">MIT License</a></span>
+      <span><a href="privacy.html">Privacy</a> · <a href="https://github.com/prix0007/xcam-live/issues">Support</a> · <a href="https://github.com/prix0007/xcam-live">GitHub</a></span>
+    </div>
+  </footer>
+</body>
+</html>

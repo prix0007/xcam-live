@@ -94,11 +94,12 @@ xcodebuild -exportArchive -archivePath "$WORK/xcam.xcarchive" \
   -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} -quiet
 
 if [ "$MODE" = appstore ]; then
-  rm -rf "$OUT/appstore"
-  mv "$WORK/export" "$OUT/appstore"
   if [ "$DESTINATION" = upload ]; then
+    # An upload exports nothing locally (no export folder is left behind).
     echo "==> uploaded build $BUILD_NUMBER to App Store Connect"
   else
+    rm -rf "$OUT/appstore"
+    mv "$WORK/export" "$OUT/appstore"
     echo "==> $(ls "$OUT"/appstore/*.pkg)"
     echo "    upload with: scripts/release.sh appstore --upload  (or the Transporter app)"
   fi

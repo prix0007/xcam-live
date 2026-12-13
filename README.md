@@ -1,5 +1,9 @@
 # xcam Live
 
+**⚡ Blazingly fast · Written in Rust 🦀 · Aura 1000+**
+
+Website: [xcam.prix0007.dev](https://xcam.prix0007.dev)
+
 Use a Fujifilm X camera as a webcam on macOS. xcam reads the camera's live view
 over USB and shows it as a camera called **xcam** that Zoom, Meet, FaceTime,
 OBS and other video apps can pick.
@@ -12,6 +16,7 @@ On the Mac App Store as **xcam Live**.
 
 ## Features
 
+- Blazingly fast: the engine is written in Rust and handles each frame in milliseconds, keeping up with the camera at 30 fps on a fraction of one core. Aura 1000+
 - 720p (1280×720) video from the camera's 1024×768 live view, cropped to 16:9
 - Works in Chrome, Brave, Safari, Zoom, Meet, FaceTime and OBS
 - Menu-bar app with a live preview and frame-rate stats

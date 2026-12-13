@@ -49,6 +49,7 @@ pre code { background: none; border: 0; padding: 0; }
 /* Hero */
 .hero { padding: 88px 0 72px; text-align: center; }
 .hero img.icon { width: 132px; height: 132px; filter: drop-shadow(0 18px 40px rgba(0,0,0,.5)); }
+.pill { display: inline-block; margin-top: 26px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--accent); font-size: 14px; font-weight: 600; }
 .hero h1 { font-size: clamp(38px, 6vw, 60px); line-height: 1.05; letter-spacing: -0.03em; margin: 28px 0 14px; }
 .hero p.lede { font-size: clamp(18px, 2.2vw, 21px); color: var(--muted); max-width: 640px; margin: 0 auto; }
 .actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }

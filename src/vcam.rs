@@ -399,26 +399,46 @@ pub fn render(src: &[u8], w: usize, h: usize, dst: &mut [u8], stride: usize, zoo
     // camera's black bars) bleeds into the edge rows and columns.
     let (ymin, ymax) = (y0.max(0.0), (y0 + ch - 1.0).min((h - 1) as f32));
     let (xmin, xmax) = (x0.max(0.0), (x0 + cw - 1.0).min((w - 1) as f32));
+    // Source columns and weights are the same for every row: work them out once.
+    let cols: Vec<(usize, usize, u32)> = (0..WIDTH)
+        .map(|x| {
+            let sx = (x0 + (x as f32 + 0.5) * step - 0.5).clamp(xmin, xmax);
+            let c0 = sx as usize;
+            (c0 * 4, (c0 + 1).min(w - 1) * 4, (sx.fract() * 256.0) as u32)
+        })
+        .collect();
     let identity: [u8; 256] = std::array::from_fn(|i| i as u8);
     let lut = lut.unwrap_or(&identity);
-    for (y, row) in dst.chunks_mut(stride).take(HEIGHT).enumerate() {
-        let sy = (y0 + (y as f32 + 0.5) * step - 0.5).clamp(ymin, ymax);
-        let (r0, fy) = (sy as usize, (sy.fract() * 256.0) as u32);
-        let r1 = (r0 + 1).min(h - 1);
-        for (x, px) in row[..WIDTH * 4].chunks_exact_mut(4).enumerate() {
-            let sx = (x0 + (x as f32 + 0.5) * step - 0.5).clamp(xmin, xmax);
-            let (c0, fx) = (sx as usize, (sx.fract() * 256.0) as u32);
-            let c1 = (c0 + 1).min(w - 1);
-            let (a, b) = ((r0 * w + c0) * 4, (r0 * w + c1) * 4);
-            let (c, d) = ((r1 * w + c0) * 4, (r1 * w + c1) * 4);
-            for k in 0..3 {
-                let top = src[a + k] as u32 * (256 - fx) + src[b + k] as u32 * fx;
-                let bottom = src[c + k] as u32 * (256 - fx) + src[d + k] as u32 * fx;
-                px[k] = lut[((top * (256 - fy) + bottom * fy) >> 16) as usize];
+
+    let band = |rows: &mut [u8], first: usize| {
+        for (i, row) in rows.chunks_mut(stride).enumerate() {
+            let y = first + i;
+            if y >= HEIGHT {
+                break;
             }
-            px[3] = 255;
+            let sy = (y0 + (y as f32 + 0.5) * step - 0.5).clamp(ymin, ymax);
+            let r0 = sy as usize;
+            let fy = (sy.fract() * 256.0) as u32;
+            let (top, bottom) = (&src[r0 * w * 4..], &src[(r0 + 1).min(h - 1) * w * 4..]);
+            for (px, &(a, b, fx)) in row[..WIDTH * 4].chunks_exact_mut(4).zip(&cols) {
+                for k in 0..3 {
+                    let t = top[a + k] as u32 * (256 - fx) + top[b + k] as u32 * fx;
+                    let u = bottom[a + k] as u32 * (256 - fx) + bottom[b + k] as u32 * fx;
+                    px[k] = lut[((t * (256 - fy) + u * fy) >> 16) as usize];
+                }
+                px[3] = 255;
+            }
         }
-    }
+    };
+    // Split the rows over a few cores: one frame must take well under 33 ms.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
+    let rows_per = HEIGHT.div_ceil(threads);
+    std::thread::scope(|scope| {
+        for (i, rows) in dst.chunks_mut(stride * rows_per).enumerate() {
+            let band = &band;
+            scope.spawn(move || band(rows, i * rows_per));
+        }
+    });
 }
 
 #[cfg(test)]
@@ -499,5 +519,22 @@ mod tests {
         // At 2x, source x = WIDTH/4 + 40 lands at dst x = 80: still dark.
         assert_eq!(at(80), 0);
         assert_eq!(dst[3], 255, "opaque");
+    }
+
+    /// `cargo test --release -- --ignored --nocapture render_speed`
+    #[test]
+    #[ignore]
+    fn render_speed() {
+        let (w, h) = (1024, 768);
+        let src: Vec<u8> = (0..w * h * 4).map(|i| (i % 253) as u8).collect();
+        let mut dst = vec![0u8; WIDTH * HEIGHT * 4];
+        let lut = exposure_lut(0.7);
+        for (zoom, lut) in [(1.0, None), (1.5, None), (1.5, Some(&lut))] {
+            let t = std::time::Instant::now();
+            for _ in 0..100 {
+                render(&src, w, h, &mut dst, WIDTH * 4, zoom, lut);
+            }
+            println!("zoom {zoom} curve {}: {:.2} ms/frame", lut.is_some(), t.elapsed().as_secs_f64() * 10.0);
+        }
     }
 }

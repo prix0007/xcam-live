@@ -11,6 +11,13 @@
 //! stdout. ImageCaptureCore delivers the device list on the main thread, so
 //! the engine keeps the main thread (pumping its run loop, as under `xcam
 //! serve`) and the XPC listener runs on a dispatch queue instead of `xpc_main`.
+//!
+//! launchd runs XPC services in the background (throttled CPU and USB I/O)
+//! unless a message from their app boosts them, and the boost lasts only while
+//! a message is handled. Throttled, the engine got 0-2 frames/s instead of
+//! ~29. The app sends its message expecting a reply; the engine creates the
+//! reply and never sends it, so the app's priority is donated for as long as
+//! the engine runs.
 
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::sync::mpsc;
@@ -32,6 +39,7 @@ unsafe extern "C" {
     fn xpc_get_type(obj: Xpc) -> *const c_void;
     fn xpc_dictionary_dup_fd(obj: Xpc, key: *const c_char) -> c_int;
     fn xpc_retain(obj: Xpc) -> Xpc;
+    fn xpc_dictionary_create_reply(original: Xpc) -> Xpc;
     static _xpc_type_connection: [u8; 0];
     static _xpc_type_dictionary: [u8; 0];
     fn dup2(from: c_int, to: c_int) -> c_int;
@@ -56,6 +64,12 @@ pub fn main() -> ! {
         let on_message = RcBlock::new(move |msg: Xpc| {
             if !is(msg, &raw const _xpc_type_dictionary) {
                 return;
+            }
+            // Hold the unsent reply (and the message) for the life of the
+            // process: that keeps the app's boost. Deliberately never released.
+            unsafe {
+                xpc_retain(msg);
+                xpc_dictionary_create_reply(msg);
             }
             let fd = unsafe { xpc_dictionary_dup_fd(msg, c"fd".as_ptr()) };
             if fd >= 0 && tx.send(fd).is_err() {

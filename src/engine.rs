@@ -27,6 +27,7 @@ use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
+use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use zune_jpeg::JpegDecoder;
@@ -141,6 +142,16 @@ pub fn main(_args: &[String]) -> ExitCode {
     let mut ctl = Control { rx, quit: false, zoom: 1.0, lut: None, pending: BTreeMap::new() };
     let mut status = Status::default();
 
+    // As an XPC service of a menu-bar app the engine looks idle to macOS, which
+    // naps it (coalesced timers, low priority): measured 1.6 new frames/s
+    // instead of 25-30. Declare latency-critical, user-initiated work instead.
+    let _activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep | NSActivityOptions::LatencyCritical,
+        &NSString::from_str("Streaming the camera's live view to the xcam camera"),
+    );
+    // SAFETY: sets this thread's QoS class; no pointers involved.
+    unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
+
     // CoreMediaIO's device list in a process that started while the camera
     // extension was being installed or replaced can stay stale for good, so
     // rather than wait here, exit and let the app start a fresh engine.
@@ -183,6 +194,11 @@ pub fn main(_args: &[String]) -> ExitCode {
         ctl.idle(Duration::from_millis(300));
     }
     ExitCode::SUCCESS
+}
+
+const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+unsafe extern "C" {
+    fn pthread_set_qos_class_self_np(qos: u32, relative_priority: i32) -> i32;
 }
 
 /// Commands arrive on a thread; EOF (the app quit) means quit.

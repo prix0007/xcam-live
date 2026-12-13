@@ -79,7 +79,10 @@ final class Engine: ObservableObject {
         xpc_connection_resume(conn)
         let hello = xpc_dictionary_create(nil, nil, 0)
         xpc_dictionary_set_fd(hello, "fd", fds[1])
-        xpc_connection_send_message(conn, hello)
+        // Sent expecting a reply that the engine holds back: until it replies,
+        // macOS lends the engine this app's priority instead of throttling it
+        // as a background service (see src/service.rs).
+        xpc_connection_send_message_with_reply(conn, hello, nil) { _ in }
         close(fds[1])
 
         let handle = FileHandle(fileDescriptor: fds[0], closeOnDealloc: true)
@@ -93,6 +96,13 @@ final class Engine: ObservableObject {
         }
         connection = conn
         socket = handle
+        // A menu-bar app looks idle to macOS, which would nap it and slow the
+        // preview and the engine's messages; keep it responsive while running.
+        if activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                reason: "Streaming the camera to the xcam camera")
+        }
         state = .starting
         message = "Starting…"
         send(["cmd": "zoom", "value": zoom])
@@ -128,6 +138,8 @@ final class Engine: ObservableObject {
         data.append(0x0A)
         try? input.write(contentsOf: data)
     }
+
+    private var activity: NSObjectProtocol?
 
     /// Called when fresh engines keep failing to find the xcam camera.
     var onCameraMissing: (() -> Void)?

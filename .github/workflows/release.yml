@@ -113,7 +113,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           dmg="target/dist/xcam-$VERSION.dmg"
-          shasum -a 256 "$dmg" | tee "$dmg.sha256"
+          (cd target/dist && shasum -a 256 "xcam-$VERSION.dmg" | tee "xcam-$VERSION.dmg.sha256")
           tag="v$VERSION"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$dmg" "$dmg.sha256" --clobber

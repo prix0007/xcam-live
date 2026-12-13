@@ -118,6 +118,7 @@ mkdir -p "$WORK/dmg"
 cp -R "$APP" "$WORK/dmg/"
 ln -s /Applications "$WORK/dmg/Applications"
 hdiutil create -volname xcam -srcfolder "$WORK/dmg" -format UDZO -quiet "$DMG"
+codesign --sign "Developer ID Application: Prince Anuragi ($TEAM)" --timestamp "$DMG"
 xcrun notarytool submit "$DMG" "${NOTARY[@]}" --wait
 xcrun stapler staple "$DMG"
 echo "==> $DMG"

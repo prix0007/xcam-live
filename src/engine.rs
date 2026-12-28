@@ -7,6 +7,10 @@
 //!   {"cmd":"set","name":"film_simulation","value":11}   camera setting
 //!   {"cmd":"zoom","value":1.5}                           digital zoom, 1–4
 //!   {"cmd":"exposure","value":-0.7}                      software EV, −3…+3
+//!   {"cmd":"background","mode":"none"}                   what is behind the person:
+//!   {"cmd":"background","mode":"blur","strength":"light|strong"}
+//!   {"cmd":"background","mode":"gradient","top":[r,g,b],"bottom":[r,g,b]}
+//!   {"cmd":"background","mode":"image","jpeg":"<base64>"}
 //!   {"cmd":"quit"}                                       (EOF works too)
 //!
 //! stdout, one event per line:
@@ -35,6 +39,7 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
+use crate::background::{self, Background};
 use crate::ic;
 use crate::live::LiveView;
 use crate::ptp::{self, PropForm, op, rc};
@@ -59,6 +64,7 @@ enum Command {
     Set { name: String, value: i64 },
     Zoom { value: f32 },
     Exposure { value: f32 },
+    Background(background::Spec),
     Quit,
 }
 
@@ -88,12 +94,13 @@ impl Status {
     }
 }
 
-/// Commands from the app, and the software look (zoom, exposure).
+/// Commands from the app, and the software look (zoom, exposure, background).
 struct Control {
     rx: Receiver<Command>,
     quit: bool,
     zoom: f32,
     lut: Option<Box<[u8; 256]>>,
+    background: Background,
     /// Camera settings waiting for the next live-view pause, latest value per name.
     pending: BTreeMap<String, i64>,
 }
@@ -111,6 +118,11 @@ impl Control {
                 Ok(Command::Exposure { value }) => {
                     let ev = value.clamp(-3.0, 3.0);
                     self.lut = (ev.abs() > 0.01).then(|| Box::new(vcam::exposure_lut(ev)));
+                }
+                Ok(Command::Background(spec)) => {
+                    if let Err(e) = self.background.set(spec) {
+                        error(format!("couldn't change the background: {e}"));
+                    }
                 }
                 Ok(Command::Set { name, value }) => {
                     if PROPS.iter().any(|(n, _)| *n == name) {
@@ -139,7 +151,8 @@ pub fn main(_args: &[String]) -> ExitCode {
     let _ = ctrlc::set_handler(move || {
         let _ = tx.send(Command::Quit);
     });
-    let mut ctl = Control { rx, quit: false, zoom: 1.0, lut: None, pending: BTreeMap::new() };
+    let mut ctl =
+        Control { rx, quit: false, zoom: 1.0, lut: None, background: Background::default(), pending: BTreeMap::new() };
     let mut status = Status::default();
 
     // As an XPC service of a menu-bar app the engine looks idle to macOS, which
@@ -149,8 +162,7 @@ pub fn main(_args: &[String]) -> ExitCode {
         NSActivityOptions::UserInitiatedAllowingIdleSystemSleep | NSActivityOptions::LatencyCritical,
         &NSString::from_str("Streaming the camera's live view to the xcam camera"),
     );
-    // SAFETY: sets this thread's QoS class; no pointers involved.
-    unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
+    vcam::streaming_priority();
 
     // CoreMediaIO's device list in a process that started while the camera
     // extension was being installed or replaced can stay stale for good, so
@@ -196,11 +208,6 @@ pub fn main(_args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
-unsafe extern "C" {
-    fn pthread_set_qos_class_self_np(qos: u32, relative_priority: i32) -> i32;
-}
-
 /// Commands arrive on a thread; EOF (the app quit) means quit.
 fn spawn_stdin_reader(tx: Sender<Command>) {
     std::thread::spawn(move || {
@@ -215,7 +222,11 @@ fn spawn_stdin_reader(tx: Sender<Command>) {
                         return;
                     }
                 }
-                Err(e) => error(format!("bad command {line:?}: {e}")),
+                Err(e) => {
+                    // A background picture can make a line hundreds of kB long.
+                    let start: String = line.chars().take(120).collect();
+                    error(format!("bad command {start:?}: {e}"));
+                }
             }
         }
         let _ = tx.send(Command::Quit);
@@ -297,7 +308,10 @@ fn stream(cam: &mut ic::Camera, out: &mut VirtualCam, ctl: &mut Control, status:
         pixels.resize(dec.output_buffer_size().ok_or("JPEG size unknown")?, 0);
         dec.decode_into(&mut pixels).map_err(|e| format!("bad JPEG from the camera: {e:?}"))?;
         let (zoom, lut) = (ctl.zoom, ctl.lut.as_deref());
-        out.push(|dst, stride| vcam::render(&pixels, w, h, dst, stride, zoom, lut))?;
+        out.push(|dst, stride| vcam::render(&pixels, w, h, dst, stride, zoom, lut), Some(&mut ctl.background))?;
+        if let Some(e) = ctl.background.take_error() {
+            error(e);
+        }
 
         frames += 1;
         if checked.elapsed() >= Duration::from_secs(2) {
@@ -350,9 +364,37 @@ mod tests {
     }
 
     #[test]
+    fn background_commands_parse() {
+        use background::{Spec, Strength};
+        let parse = |s: &str| match serde_json::from_str::<Command>(s) {
+            Ok(Command::Background(spec)) => Some(spec),
+            _ => None,
+        };
+        assert!(matches!(parse(r#"{"cmd":"background","mode":"none"}"#), Some(Spec::None)));
+        assert!(matches!(
+            parse(r#"{"cmd":"background","mode":"blur","strength":"strong"}"#),
+            Some(Spec::Blur { strength: Strength::Strong })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"background","mode":"gradient","top":[1,2,3],"bottom":[4,5,255]}"#),
+            Some(Spec::Gradient { top: [1, 2, 3], bottom: [4, 5, 255] })
+        ));
+        assert!(matches!(parse(r#"{"cmd":"background","mode":"image","jpeg":"AAAA"}"#), Some(Spec::Image { .. })));
+        assert!(parse(r#"{"cmd":"background","mode":"lava"}"#).is_none());
+        assert!(parse(r#"{"cmd":"background","mode":"gradient","top":[1,2,300],"bottom":[0,0,0]}"#).is_none());
+    }
+
+    #[test]
     fn repeated_settings_collapse_to_latest() {
         let (tx, rx) = mpsc::channel();
-        let mut ctl = Control { rx, quit: false, zoom: 1.0, lut: None, pending: BTreeMap::new() };
+        let mut ctl = Control {
+            rx,
+            quit: false,
+            zoom: 1.0,
+            lut: None,
+            background: Background::default(),
+            pending: BTreeMap::new(),
+        };
         for v in [2600, 3000, 4200] {
             tx.send(Command::Set { name: "color_temperature".into(), value: v }).unwrap();
         }

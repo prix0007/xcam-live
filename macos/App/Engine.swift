@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import XPC
 import os.log
 
@@ -51,6 +51,18 @@ final class Engine: ObservableObject {
         }
     }
 
+    /// What is behind the person, applied by the engine.
+    @Published var background: BackgroundChoice {
+        didSet {
+            UserDefaults.standard.set(background.key, forKey: "background")
+            sendBackground()
+        }
+    }
+
+    /// The user's own backdrop, once they have chosen one.
+    @Published private(set) var backgroundPicture: NSImage?
+    private var backgroundJPEG: Data?
+
     private var connection: xpc_connection_t?
     private var socket: FileHandle?
     private var buffer = Data()
@@ -60,6 +72,9 @@ final class Engine: ObservableObject {
         let defaults = UserDefaults.standard
         zoom = max(1, defaults.double(forKey: "zoom"))
         exposure = defaults.double(forKey: "exposure")
+        background = BackgroundChoice(key: defaults.string(forKey: "background"))
+        backgroundJPEG = BackdropPicture.load()
+        backgroundPicture = backgroundJPEG.flatMap(NSImage.init(data:))
     }
 
     func start() {
@@ -105,6 +120,8 @@ final class Engine: ObservableObject {
         }
         state = .starting
         message = "Starting…"
+        // First, so that the engine never shows the room before it knows.
+        sendBackground()
         send(["cmd": "zoom", "value": zoom])
         send(["cmd": "exposure", "value": exposure])
     }
@@ -114,6 +131,10 @@ final class Engine: ObservableObject {
         quitting = true
         send(["cmd": "quit"])
         guard let socket else { return }
+        // Let what is queued go out before closing, but don't hang on a stuck engine.
+        let sent = DispatchSemaphore(value: 0)
+        writes.async { sent.signal() }
+        _ = sent.wait(timeout: .now() + 1)
         // Wait up to 2 s for the engine to close its end, which it does on exit.
         socket.readabilityHandler = nil
         let fd = socket.fileDescriptor
@@ -133,10 +154,55 @@ final class Engine: ObservableObject {
         send(["cmd": "set", "name": name, "value": value])
     }
 
+    /// Keep a copy of the picture at `url` and show it behind the person.
+    func usePicture(at url: URL) {
+        Task {
+            do {
+                let jpeg = try await Task.detached { try BackdropPicture.save(from: url) }.value
+                backgroundJPEG = jpeg
+                backgroundPicture = NSImage(data: jpeg)
+                background = .picture
+            } catch {
+                notice = "Couldn't use that picture: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func sendBackground() {
+        var command: [String: Any] = ["cmd": "background"]
+        switch background {
+        case .none:
+            command["mode"] = "none"
+        case .lightBlur, .strongBlur:
+            command["mode"] = "blur"
+            command["strength"] = background == .lightBlur ? "light" : "strong"
+        case .gradient(let id):
+            guard let backdrop = backdrops.first(where: { $0.id == id }) else { return }
+            command["mode"] = "gradient"
+            command["top"] = backdrop.top
+            command["bottom"] = backdrop.bottom
+        case .picture:
+            if let jpeg = backgroundJPEG {
+                command["mode"] = "image"
+                command["jpeg"] = jpeg.base64EncodedString()
+            } else {
+                // The copy is gone; blur rather than show the room.
+                command["mode"] = "blur"
+                command["strength"] = "strong"
+                notice = "Your background picture is missing, so the background is blurred. Choose it again."
+            }
+        }
+        send(command)
+    }
+
+    /// Commands go out in order on their own queue: a background picture is
+    /// larger than the socket's buffer, so writing it waits for the engine.
+    private let writes = DispatchQueue(label: "dev.prix.xcam.engine-writes", qos: .userInitiated)
+
     private func send(_ command: [String: Any]) {
         guard let input = socket, var data = try? JSONSerialization.data(withJSONObject: command) else { return }
         data.append(0x0A)
-        try? input.write(contentsOf: data)
+        writes.async { [data] in try? input.write(contentsOf: data) }
     }
 
     private var activity: NSObjectProtocol?

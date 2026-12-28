@@ -21,6 +21,7 @@ On the Mac App Store as **xcam Live**.
 - Works in Chrome, Brave, Safari, Zoom, Meet, FaceTime and OBS
 - Menu-bar app with a live preview and frame-rate stats
 - Camera controls from the panel: white balance, colour temperature, autofocus, zoom
+- Backgrounds: blur, built-in backdrops or your own picture behind you, in every video app
 - Runs sandboxed (Mac App Store ready): no drivers, no kernel extensions
 - Optional launch at login and launch when the camera is plugged in
 
@@ -68,6 +69,7 @@ there is no network access, analytics or account.
 | **Camera extension** | First launch: "System Extension Blocked" / "xcam would like to add a camera". Allow it in System Settings → General → Login Items & Extensions → **Camera Extensions** (macOS 15 and later) or Privacy & Security (macOS 13–14). | Adds the **xcam** camera that other apps can select. |
 | **Camera** | First time the panel shows its preview. | The preview reads the **xcam** camera, like any video app. If you decline, streaming still works; only the preview stays blank. Change it in Privacy & Security → Camera. |
 | **USB device access** | Never asked (built in) | The engine talks to the Fujifilm camera over USB through macOS's ImageCaptureCore. |
+| **The picture you choose** (optional) | Never asked: picking it in the open panel is the permission. | Shows it as your background. xcam keeps a cropped copy and can't read your other files. |
 | **Login items** (optional) | When you turn on "Open at login" or "Launch when camera connected" in the panel. | Starts xcam for you. Listed under Login Items & Extensions, where you can turn it off. |
 
 Each video app that uses **xcam** also needs its own camera permission (for
@@ -98,7 +100,7 @@ your own to build locally.
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Engine (Rust) | `src/` | Finds the camera with ImageCaptureCore, talks PTP to it, decodes live-view JPEGs and feeds frames to the virtual camera. Runs as the XPC service `xcam-engine.xpc`. |
+| Engine (Rust) | `src/` | Finds the camera with ImageCaptureCore, talks PTP to it, decodes live-view JPEGs, replaces the background (Apple's Vision framework finds the person, on the Mac) and feeds frames to the virtual camera. Runs as the XPC service `xcam-engine.xpc`. |
 | App (SwiftUI) | `macos/App` | Menu-bar control panel; starts the engine and installs the camera extension. |
 | Camera extension | `macos/CameraExtension` | CoreMediaIO extension that publishes the **xcam** camera. |
 

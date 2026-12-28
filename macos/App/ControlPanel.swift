@@ -52,6 +52,7 @@ struct ControlPanel: View {
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             stats
+            BackgroundPicker(engine: engine)
 
             if let problem = installer.problem {
                 note(problem)

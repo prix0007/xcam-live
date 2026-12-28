@@ -1,5 +1,6 @@
 //! xcam: use a Fujifilm X camera as a macOS webcam over USB.
 
+mod background;
 mod engine;
 mod ic;
 mod lab;

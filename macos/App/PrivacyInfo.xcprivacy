@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<!-- App Store privacy manifest. xcam collects nothing and does no tracking;
-	     it only keeps its own zoom and exposure settings in UserDefaults. -->
+	     it only keeps its own settings (zoom, exposure, background) in UserDefaults. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>

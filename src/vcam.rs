@@ -8,7 +8,10 @@ use std::ptr;
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
+use objc2_core_video::CVPixelBuffer;
 use objc2_foundation::{NSDictionary, NSNumber, NSObject, NSString};
+
+use crate::background::Background;
 
 // Keep in sync with macos/CameraExtension/Provider.swift.
 pub const DEVICE_UID: &str = "8C3D5B2E-6A41-4F7B-9E0C-58A2D1F3B7C4";
@@ -135,6 +138,17 @@ unsafe extern "C" {
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFRelease(cf: CFTypeRef);
+}
+
+const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+unsafe extern "C" {
+    fn pthread_set_qos_class_self_np(qos: u32, relative_priority: i32) -> i32;
+}
+
+/// Run this thread at the priority live video needs.
+pub fn streaming_priority() {
+    // SAFETY: sets this thread's QoS class; no pointers involved.
+    unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
 }
 
 fn addr(selector: u32) -> PropertyAddress {
@@ -265,8 +279,14 @@ impl VirtualCam {
     }
 
     /// Fill a pooled BGRA pixel buffer with `fill(rows, bytes_per_row)` and queue it.
+    /// `background`, if any, then replaces what is behind the person, which
+    /// sends each frame one frame later.
     /// When the extension is behind, the frame is dropped (newest wins next time).
-    pub fn push(&mut self, fill: impl FnOnce(&mut [u8], usize)) -> Result<(), String> {
+    pub fn push(
+        &mut self,
+        fill: impl FnOnce(&mut [u8], usize),
+        background: Option<&mut Background>,
+    ) -> Result<(), String> {
         unsafe {
             if CMSimpleQueueGetCount(self.queue) >= CMSimpleQueueGetCapacity(self.queue) {
                 self.dropped += 1;
@@ -282,6 +302,17 @@ impl VirtualCam {
             let base = CVPixelBufferGetBaseAddress(pb);
             fill(std::slice::from_raw_parts_mut(base, stride * HEIGHT), stride);
             CVPixelBufferUnlockBaseAddress(pb, 0);
+
+            if let Some(background) = background.filter(|b| b.is_on()) {
+                // The buffer comes with a reference that `exchange` takes over.
+                let frame = Retained::from_raw(pb.cast::<CVPixelBuffer>()).ok_or("no pixel buffer")?;
+                let Some(ready) = background.exchange(frame) else { return Ok(()) };
+                pb = Retained::into_raw(ready).cast();
+                CVPixelBufferLockBaseAddress(pb, 0);
+                let base = CVPixelBufferGetBaseAddress(pb);
+                background.apply(std::slice::from_raw_parts_mut(base, stride * HEIGHT), stride);
+                CVPixelBufferUnlockBaseAddress(pb, 0);
+            }
 
             if self.format.is_null() {
                 let st = CMVideoFormatDescriptionCreateForImageBuffer(ptr::null(), pb, &mut self.format);

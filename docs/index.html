@@ -55,7 +55,7 @@
         <div class="grid">
           <div class="card"><h3><span class="dot" style="background:var(--orange)"></span>720p at 30 fps</h3><p>1280×720 output from the camera's 1024×768 live view, cropped to 16:9, at the camera's full frame rate.</p></div>
           <div class="card"><h3><span class="dot" style="background:var(--accent)"></span>Works everywhere</h3><p>Zoom, Google Meet, FaceTime, Teams, OBS, Chrome, Brave, Safari: anything that can use a webcam.</p></div>
-          <div class="card"><h3><span class="dot" style="background:var(--yellow)"></span>Camera controls</h3><p>White balance, colour temperature, autofocus, digital zoom and exposure, from a menu-bar panel with a live preview. Opens at login or when the camera is plugged in, if you like.</p></div>
+          <div class="card"><h3><span class="dot" style="background:var(--yellow)"></span>Camera controls</h3><p>White balance, colour temperature, autofocus, digital zoom, exposure and background (blur, backdrops or your own picture), from a menu-bar panel with a live preview. Opens at login or when the camera is plugged in, if you like.</p></div>
           <div class="card"><h3><span class="dot" style="background:var(--blue)"></span>Sandboxed and private</h3><p>No kernel extensions, no network access, no analytics. Video never leaves your Mac.</p></div>
           <div class="card"><h3><span class="dot" style="background:var(--green)"></span>Blazingly fast, written in Rust</h3><p>The engine is written in Rust: each frame is decoded, cropped and scaled in milliseconds, so it keeps up with the camera at 30 fps on a fraction of one core. Aura: 1000+.</p></div>
           <div class="card"><h3><span class="dot" style="background:var(--red)"></span>Built for the X-T4</h3><p>Replaces FUJIFILM X Webcam, which no longer works with the X-T4 on current macOS. Other X-series bodies with USB tethering may work.</p></div>
@@ -90,6 +90,7 @@
               <tr><td>Camera extension</td><td>First launch. Approve in System Settings → General → Login Items &amp; Extensions → Camera Extensions (macOS 15+), or Privacy &amp; Security (macOS 13–14).</td><td>Adds the <strong>xcam</strong> camera that other apps can select.</td></tr>
               <tr><td>Camera</td><td>The first time the panel shows its preview.</td><td>The preview reads the xcam camera like any video app does. If you decline, streaming still works and only the preview stays blank.</td></tr>
               <tr><td>USB device</td><td>Never asked; it is built into the app.</td><td>Talks to the Fujifilm camera over USB through macOS's Image Capture framework.</td></tr>
+              <tr><td>The picture you choose</td><td>Never asked: picking it in the open panel is the permission.</td><td>Shows it as your background. xcam keeps a cropped copy and can't read your other files.</td></tr>
               <tr><td>Login items</td><td>Only if you turn on “Open at login” or “Launch when camera connected”.</td><td>Starts xcam for you. You can turn it off under Login Items &amp; Extensions.</td></tr>
             </tbody>
           </table>

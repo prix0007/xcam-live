@@ -181,15 +181,17 @@ final class Engine: ObservableObject {
             command["mode"] = "gradient"
             command["top"] = backdrop.top
             command["bottom"] = backdrop.bottom
-        case .picture:
-            if let jpeg = backgroundJPEG {
+        case .photo, .picture:
+            var jpeg = backgroundJPEG
+            if case .photo(let id) = background { jpeg = Photo.jpeg(id) }
+            if let jpeg {
                 command["mode"] = "image"
                 command["jpeg"] = jpeg.base64EncodedString()
             } else {
                 // The copy is gone; blur rather than show the room.
                 command["mode"] = "blur"
                 command["strength"] = "strong"
-                notice = "Your background picture is missing, so the background is blurred. Choose it again."
+                notice = "That background picture is missing, so the background is blurred. Choose another."
             }
         }
         send(command)

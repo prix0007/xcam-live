@@ -696,6 +696,28 @@ mod tests {
         assert_eq!(mark(&bg.exchange(marked(50)).unwrap()), 200);
     }
 
+    /// The app sends these as they are, so they must decode and already fit the frame.
+    #[test]
+    fn built_in_photos_are_usable() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/macos/App/Backgrounds");
+        let mut count = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "jpg") {
+                continue;
+            }
+            let jpeg = std::fs::read(&path).unwrap();
+            let mut dec = JpegDecoder::new(ZCursor::new(&jpeg));
+            dec.decode_headers().unwrap();
+            let info = dec.info().unwrap();
+            assert_eq!((info.width as usize, info.height as usize), (WIDTH, HEIGHT), "{path:?}");
+            let shown = picture(&base64::prelude::BASE64_STANDARD.encode(&jpeg)).unwrap();
+            assert!(shown.chunks_exact(4).any(|p| p[..3] != shown[..3]), "{path:?} is blank");
+            count += 1;
+        }
+        assert!(count > 0);
+    }
+
     #[test]
     fn a_failed_frame_covers_the_picture() {
         let mut bg = with_fake_finder();

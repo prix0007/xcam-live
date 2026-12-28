@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 enum BackgroundChoice: Hashable {
     case none, lightBlur, strongBlur
     case gradient(String)
+    case photo(String)
     case picture
 
     /// As kept in UserDefaults.
@@ -17,6 +18,7 @@ enum BackgroundChoice: Hashable {
         case .lightBlur: "blur-light"
         case .strongBlur: "blur-strong"
         case .gradient(let id): "gradient-\(id)"
+        case .photo(let id): "photo-\(id)"
         case .picture: "picture"
         }
     }
@@ -28,6 +30,8 @@ enum BackgroundChoice: Hashable {
         case "picture": self = .picture
         case let key? where backdrops.contains { key == "gradient-\($0.id)" }:
             self = .gradient(String(key.dropFirst("gradient-".count)))
+        case let key? where photos.contains { key == "photo-\($0.id)" }:
+            self = .photo(String(key.dropFirst("photo-".count)))
         // Something was chosen, so keep the room covered even if this version doesn't know it.
         default: self = .strongBlur
         }
@@ -56,6 +60,32 @@ let backdrops = [
     Backdrop(id: "sea", name: "Sea", top: [120, 176, 196], bottom: [28, 74, 104]),
     Backdrop(id: "forest", name: "Forest", top: [104, 138, 112], bottom: [26, 50, 42]),
     Backdrop(id: "plum", name: "Plum", top: [122, 82, 128], bottom: [38, 24, 52]),
+]
+
+/// A built-in photo: Backgrounds/<id>.jpg, already in the engine's frame size.
+struct Photo: Identifiable {
+    let id: String
+    let name: String
+    let image: NSImage?
+
+    init(id: String, name: String) {
+        self.id = id
+        self.name = name
+        image = Self.jpeg(id).flatMap(NSImage.init(data:))
+    }
+
+    static func jpeg(_ id: String) -> Data? {
+        Bundle.main.url(forResource: id, withExtension: "jpg").flatMap { try? Data(contentsOf: $0) }
+    }
+}
+
+let photos = [
+    Photo(id: "living-room", name: "Living room"),
+    Photo(id: "river", name: "River"),
+    Photo(id: "sunset", name: "Sunset"),
+    Photo(id: "night-road", name: "Night road"),
+    Photo(id: "pansies", name: "Pansies"),
+    Photo(id: "hibiscus", name: "Hibiscus"),
 ]
 
 /// The user's own backdrop picture: a copy in the app's container, already in
@@ -116,10 +146,11 @@ struct BackgroundPicker: View {
                 ForEach(backdrops) { b in
                     tile(b.name, .gradient(b.id)) { b.gradient }
                 }
+                ForEach(photos) { p in
+                    tile(p.name, .photo(p.id)) { thumbnail(p.image) }
+                }
                 if let picture = engine.backgroundPicture {
-                    tile("Your picture", .picture) {
-                        Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill)
-                    }
+                    tile("Your picture", .picture) { thumbnail(picture) }
                 }
                 Button(action: choosePicture) { frame(selected: false) { symbol("plus") } }
                     .buttonStyle(.plain)
@@ -148,6 +179,10 @@ struct BackgroundPicker: View {
                 shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: selected ? 2 : 1)
             }
             .contentShape(shape)
+    }
+
+    @ViewBuilder private func thumbnail(_ picture: NSImage?) -> some View {
+        if let picture { Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill) }
     }
 
     private func symbol(_ name: String) -> some View {
